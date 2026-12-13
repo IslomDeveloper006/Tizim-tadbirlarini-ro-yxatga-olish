@@ -1,0 +1,266 @@
+# EventPass — Tadbirlarni ro‘yxatga olish tizimi
+
+**Variant 22.** Tadbirlar katalogi, ro‘yxatdan o‘tish, QR chipta, ko‘ngilli
+tomonidan check-in, tashkilotchi uchun ABAC bilan cheklangan ishtirokchilar
+ro‘yxati, administrator paneli va hash-zanjirli audit jurnali.
+
+| Qatlam | Texnologiya |
+|---|---|
+| Backend | Python 3.13+, Django 5.2, Django REST Framework 3.16 |
+| Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
+| Frontend | React 18, TypeScript, Vite 6, React Router 6 |
+| Auth | Server-side session + CSRF, Argon2id, TOTP 2FA, Google OIDC (PKCE) |
+| Sertifikat/test | Django test runner, 48 avtomatik test (T1–T12) |
+| Deploy | Docker Compose (PostgreSQL + Gunicorn + build qilingan SPA) |
+
+> **Muhim:** loyiha Firebase Auth / Auth0 / Clerk kabi tayyor autentifikatsiya
+> xizmatlaridan foydalanmaydi. Login, sessiya, 2FA, Google OIDC tekshiruvi va
+> parolni tiklash to‘liq o‘z kodimizda yozilgan.
+
+---
+
+## 1. Tez boshlash (Docker bilan — eng oson)
+
+Talab: Docker Desktop.
+
+```bash
+cp .env.example .env          # Windows: copy .env.example .env
+# .env ichida DJANGO_SECRET_KEY, TICKET_SECRET, FERNET_KEY ni almashtiring
+docker compose up --build
+```
+
+`web` konteyneri migratsiyalarni bajaradi, demo ma’lumotlarni yaratadi va
+Gunicorn’ni ko‘taradi. Brauzerda: **http://localhost:8000**
+
+Demo akkauntlar (parol: `DemoPass!2026`):
+
+| Rol | Email |
+|---|---|
+| Administrator | `admin@eventpass.uz` |
+| Tashkilotchi | `organizer@eventpass.uz` |
+| 2-tashkilotchi (ABAC testi uchun) | `organizer2@eventpass.uz` |
+| Ko‘ngilli | `volunteer@eventpass.uz` |
+| Ishtirokchi | `participant@eventpass.uz` |
+
+---
+
+## 2. Lokal ishga tushirish (PostgreSQL + Vite dev server)
+
+### 2.1. PostgreSQL
+
+```bash
+docker run --name eventpass-db -e POSTGRES_DB=eventpass \
+  -e POSTGRES_USER=eventpass -e POSTGRES_PASSWORD=eventpass \
+  -p 5432:5432 -d postgres:16-alpine
+```
+
+### 2.2. Backend
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r backend\requirements.txt -r backend\requirements-dev.txt
+
+copy .env.example .env
+# .env ni to'ldiring (SECRET_KEY, TICKET_SECRET, FERNET_KEY, POSTGRES_PASSWORD)
+
+$env:DJANGO_SETTINGS_MODULE = "config.settings"
+cd backend
+python manage.py migrate
+python manage.py seed_demo
+python manage.py runserver 8000
+```
+
+### 2.3. Frontend
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Vite `http://localhost:5173` da ishlaydi va `/api` so‘rovlarini
+`http://localhost:8000` ga proksi qiladi. Session cookie va CSRF cookie
+same-origin bo‘lib qoladi (devda proksi orqali).
+
+### 2.4. Testlar
+
+Testlar PostgreSQL talab qilmaydi — ular xotiradagi SQLite’da ishlaydi
+(`config/settings_test.py`). Bu CI uchun qulay, production esa faqat
+PostgreSQL’dan foydalanadi.
+
+```powershell
+$env:DJANGO_SETTINGS_MODULE = "config.settings_test"
+.\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 1
+```
+
+Kutilgan natija: **Ran 48 tests ... OK**.
+
+---
+
+## 3. Rollar va ruxsatlar
+
+| Rol | Kod | Asosiy imkoniyatlar |
+|---|---|---|
+| Ishtirokchi | `participant` | Tadbirlarni ko‘rish, ro‘yxatdan o‘tish, o‘z QR chiptasi, bekor qilish |
+| Tashkilotchi | `organizer` | Tadbir CRUD, **faqat o‘z tadbiri** ishtirokchilarini ko‘rish (ABAC) |
+| Ko‘ngilli | `volunteer` | **Faqat** QR check-in |
+| Administrator | `admin` | Rollar, bloklash, sessiyalar, audit; texnik istisno |
+
+RBAC ruxsatlari `accounts/migrations/0002_seed_rbac.py` da seed qilinadi.
+Har bir API endpoint `HasRBACPermission` bilan kerakli ruxsatni talab qiladi.
+
+### Majburiy ABAC qoidasi
+
+```
+ruxsat = (rol == "organizer") VA (event.organizer_id == user.id)
+```
+
+`GET /api/events/<id>/registrations/` boshqa tashkilotchining tadbiri uchun
+**403** qaytaradi, hatto tadbir UUID’si to‘g‘ri bo‘lsa ham. Qoida
+`events/permissions.py` da va testda (`events/tests.py`) qat’iy tekshiriladi.
+
+### Noyob funksiya — QR check-in
+
+- Chipta tokeni: `EVT1.<registration_uuid>.<hmac_sha256>`.
+- Imzo `TICKET_SECRET` bilan hisoblanadi; token bazada saqlanmaydi.
+- Check-in faqat `volunteer` roli uchun (`checkin.perform`).
+- Imzo noto‘g‘ri bo‘lsa, bazaga murojaat qilinmaydi.
+- Takroriy check-in `409 already_checked_in`, bekor qilingan chipta
+  `409 cancelled` qaytaradi.
+
+---
+
+## 4. Xavfsizlik talablari → kod xaritasi
+
+| Talab | Izoh | Kod / test |
+|---|---|---|
+| A1 | Parol hech qachon plaintext emas | `Argon2PasswordHasher` (settings), `accounts/tests.py` |
+| A2 | Argon2id yoki bcrypt cost ≥ 12 | Argon2id (Django default params), faqat Argon2 hasher |
+| A3 | Parol siyosati | `MinimumLengthValidator(10)` + Django validatorlar, `RegisterPage` indikatori |
+| A4 | Google OAuth 2.0 Authorization Code | `accounts/google.py` |
+| A5 | PKCE (`S256`) | `create_authorization_url`, `handle_callback` |
+| A6 | `openid email profile` scope | `GOOGLE_SCOPES` |
+| A7 | `id_token` server tekshiruvi | `verify_oauth2_token` (JWKS, `iss`, `aud`, `exp`), nonce, `email_verified` |
+| A8 | 2FA (TOTP) | `accounts/two_factor.py`, setup/confirm/verify/disable |
+| A9 | Brute-force lockout | 5 xato / 15 daqiqa → 15 daqiqa blok, DB asosida |
+| A10 | Parolni tiklash, account enumeration yo‘q | Har doim bir xil javob, opaque token hash, 15 daqiqa |
+| B1 | Server-side sessiya | `SESSION_ENGINE = db`, `UserSession` |
+| B2 | HttpOnly / SameSite / Secure | settings (Secure prodda default) |
+| B3 | Idle timeout 30 daqiqa | `SessionTimeoutMiddleware` |
+| B4 | Absolute timeout 12 soat | `SessionTimeoutMiddleware` |
+| B5 | Logout / logout-all / revoke | `LogoutView`, `LogoutAllView`, session revoke |
+| C1 | RBAC | `Role`, `RolePermission`, `HasRBACPermission` |
+| C2 | ABAC (organizer faqat o‘z tadbiri) | `events/permissions.py` |
+| C3 | IDOR himoyasi | Object-level `participant=request.user`, audit testlari |
+| C4 | Mass-assignment himoyasi | Whitelisted serializerlar (`EventCreateSerializer`, `ProfileUpdateSerializer`) |
+| C5 | Admin himoyasi | O‘z rolini o‘zgartirmaslik, o‘zini bloklamaslik, oxirgi admin |
+| D1 | Audit jurnali | `audit/services.py`, append-only, sanitizatsiya |
+| D2 | Hash-zanjir | `prev_hash` + `entry_hash`, `verify_chain`, admin-only API |
+| T1–T12 | Avtomatik testlar | `docs/SECURITY_TESTS.md` |
+
+Qo‘shimcha: CSRF barcha unsafe API so‘rovlarida (login/register ham),
+`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, throttling,
+xavfsizlik loglari, `SECURE_*` sozlamalari.
+
+---
+
+## 5. API qisqacha
+
+Swagger: **http://localhost:8000/api/docs/** · Schema: `/api/schema/`
+
+### Auth (`/api/auth/`)
+
+| Metod | Yo‘l | Vazifa |
+|---|---|---|
+| GET | `csrf/` | CSRF cookie olish |
+| POST | `register/` | Ro‘yxatdan o‘tish (default: participant) |
+| POST | `login/` | Login (2FA bo‘lsa `twofa_required`) |
+| POST | `2fa/verify/` | TOTP yoki backup kod |
+| POST | `2fa/setup/`, `2fa/confirm/`, `2fa/disable/` | 2FA boshqaruvi |
+| POST | `2fa/backup-codes/` | Zaxira kodlarni qayta yaratish |
+| GET/PATCH | `me/` | Profil |
+| POST | `logout/`, `logout-all/` | Chiqish |
+| GET | `sessions/` | Faol sessiyalar |
+| POST | `sessions/<id>/revoke/` | Sessiyani bekor qilish |
+| POST | `password-reset/request/`, `password-reset/confirm/` | Parolni tiklash |
+| POST | `google/start/`, GET `google/callback/` | Google OIDC |
+| GET | `admin/users/`, `admin/roles/`, `admin/stats/`, `admin/sessions/` | Admin |
+| PUT | `admin/users/<id>/roles/` | Rollarni almashtirish |
+| POST | `admin/users/<id>/block/` | Bloklash / blokdan chiqarish |
+
+### Events (`/api/`)
+
+| Metod | Yo‘l | Vazifa |
+|---|---|---|
+| GET/POST | `events/` | Katalog / yaratish |
+| GET/PATCH/DELETE | `events/<uuid>/` | Tadbir |
+| GET | `events/mine/` | O‘z tadbirlarim |
+| GET | `events/<uuid>/registrations/` | ABAC ishtirokchilar ro‘yxati |
+| POST | `events/<uuid>/register/` | Ro‘yxatdan o‘tish |
+| GET | `registrations/my/` | Mening chiptalarim |
+| POST | `registrations/<uuid>/cancel/` | Bekor qilish |
+| POST | `checkin/` | QR check-in (faqat ko‘ngilli) |
+| GET | `audit/logs/` | Audit (faqat admin) |
+| GET | `audit/verify/` | Hash-zanjirni tekshirish |
+
+---
+
+## 6. Demo stsenariy (5 daqiqa)
+
+1. `participant@eventpass.uz` bilan kirib, “Yoshlar innovatsiya forumi”ga
+   ro‘yxatdan o‘ting → QR chipta paydo bo‘ladi.
+2. `volunteer@eventpass.uz` bilan kirib, `/checkin` sahifasida QR’ni skanerlang
+   yoki token nusxasini kiriting → check-in muvaffaqiyatli.
+3. Xuddi shu tokenni qayta kiriting → `409 already_checked_in`.
+4. `organizer@eventpass.uz` bilan kirib, o‘z tadbiri ishtirokchilarini ko‘ring.
+   `organizer2` tadbirining UUID’siga API orqali murojaat qiling → `403`.
+5. `admin@eventpass.uz` bilan audit jurnalini oching va “Hash-zanjirni
+   tekshirish” tugmasini bosing.
+6. Sozlamalarda 2FA’ni yoqing, chiqib, qayta kiring → TOTP talab qilinadi.
+
+To‘liq video ssenariy: [`docs/DEMO_SCRIPT.md`](docs/DEMO_SCRIPT.md).
+
+---
+
+## 7. Loyiha tuzilishi
+
+```
+backend/
+  accounts/        # User, Role, UserSession, 2FA, OAuth, auth views
+  events/          # Event, Registration, QR token, ABAC, check-in
+  audit/           # Append-only hash-chain audit
+  common/          # crypto, pagination, exceptions, test helpers
+  config/          # settings, urls, env, wsgi/asgi
+frontend/
+  src/api/         # fetch client + CSRF
+  src/auth/        # AuthContext
+  src/components/  # Layout, QR scanner, ticket QR, guards
+  src/pages/       # login, events, tickets, check-in, organizer, admin
+docs/
+  REPORT.md        # 10–15 betlik hisobot
+  SECURITY_TESTS.md# T1–T12 test matrix
+  DEMO_SCRIPT.md   # video ssenariy
+Dockerfile / docker-compose.yml
+.env.example
+```
+
+---
+
+## 8. Production checklist
+
+- [ ] `.env` da barcha sirlar almashtirilgan, git’ga tushmagan.
+- [ ] `DJANGO_DEBUG=False`, HTTPS orqasida `SESSION_COOKIE_SECURE=True`,
+      `CSRF_COOKIE_SECURE=True`, `SECURE_SSL_REDIRECT=True`,
+      `SECURE_HSTS_SECONDS=31536000`.
+- [ ] `DJANGO_ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, `CORS_ALLOWED_ORIGINS`
+      real domenga moslangan.
+- [ ] PostgreSQL backup va `pg_dump` strategiyasi.
+- [ ] Google Cloud Console’da redirect URI:
+      `https://<domain>/api/auth/google/callback/`.
+- [ ] `python manage.py verify_audit_chain` monitoringga qo‘shilgan.
+
+## 9. Litsenziya
+
+O‘quv loyihasi (individual topshiriq). Kod topshiriq maqsadlarida erkin
+foydalaniladi.
