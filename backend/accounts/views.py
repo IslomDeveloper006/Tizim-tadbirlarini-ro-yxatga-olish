@@ -810,6 +810,15 @@ class AdminBlockUserView(APIView):
     def post(self, request, user_id: int):
         target = get_object_or_404(User, pk=user_id)
         if target.pk == request.user.pk:
+            log_event(
+                action="admin.self_block.denied",
+                request=request,
+                actor=request.user,
+                target_type="user",
+                target_id=target.pk,
+                outcome=Outcome.DENIED,
+                metadata={"reason": "self_block"},
+            )
             return Response(
                 {"detail": "O'zingizni bloklay olmaysiz.", "code": "self_block_forbidden"},
                 status=status.HTTP_403_FORBIDDEN,

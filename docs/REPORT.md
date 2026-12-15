@@ -9,7 +9,7 @@
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Autentifikatsiya | O‘z kodimiz: server-side session, CSRF, Argon2id, TOTP, Google OIDC + PKCE |
-| Testlar | 48 avtomatik test (T1–T12 talablari qamrab olingan) |
+| Testlar | 57 avtomatik test (T1–T12 talablari qamrab olingan) |
 | Deploy | Docker Compose: PostgreSQL + Gunicorn + build qilingan SPA |
 
 ---
@@ -43,7 +43,7 @@ interfeys to‘liq o‘zbek tilida.
 - Ko‘ngilli tomonidan **check-in** (tadbirga kelganini tasdiqlash).
 - Tashkilotchiga faqat **o‘z tadbiri** ishtirokchilarini ko‘rsatish (ABAC).
 - Administrator uchun foydalanuvchilar, rollar, sessiyalar va audit paneli.
-- Barcha majburiy xavfsizlik talablarini (A1–A10, B1–B5, C1–C5, D1–D2)
+- Barcha majburiy xavfsizlik talablarini (A1–A7, B1–B5, C1–C5, D1–D2)
   kodda va testlarda isbotlash.
 
 ### 1.2. Nima uchun bu yechim
@@ -195,8 +195,10 @@ yozib bo‘lmaydi. Profil yangilashda faqat `full_name` ruxsat etilgan.
 
 ## 4. Autentifikatsiya va sessiya boshqaruvi
 
-### 4.1. Parollar (A1–A3)
+### 4.1. Ro‘yxatdan o‘tish, login va parollar (A1–A3)
 
+- **A1:** `RegisterView` va `LoginView` orqali email/parol bilan
+  ro‘yxatdan o‘tish va kirish; default rol `participant`.
 - Faqat `Argon2PasswordHasher` ishlatiladi (Django’ning standart Argon2id
   parametrlari). MD5/SHA-1/plaintext umuman yo‘q.
 - Minimal uzunlik 10 belgi, Django’ning `CommonPasswordValidator`,
@@ -205,7 +207,7 @@ yozib bo‘lmaydi. Profil yangilashda faqat `full_name` ruxsat etilgan.
   (`safe_metadata` qora ro‘yxati).
 - Test: hash `argon2$argon2id$...` bilan boshlanishi tekshiriladi.
 
-### 4.2. Server-side sessiya (B1–B5)
+### 4.2. Server-side sessiya (B1–B4; B5 JWT uchun — qo‘llanilmaydi)
 
 Login muvaffaqiyatli bo‘lganda:
 
@@ -224,8 +226,10 @@ Login muvaffaqiyatli bo‘lganda:
 
 Logout joriy sessiyani, `logout-all` esa barcha qurilmalarni bekor qiladi.
 Parol tiklanganda yoki hisob bloklanganda ham barcha sessiyalar bekor qilinadi.
+**B5:** tizim JWT bermaydi, shuning uchun access/refresh rotatsiyasi va qat’iy
+`alg` talabi qo‘llanilmaydi (server-side sessiya ishlatiladi).
 
-### 4.3. 2FA — TOTP (A8)
+### 4.3. Qo‘shimcha himoya: 2FA — TOTP
 
 - `pyotp` bilan RFC 6238 TOTP (30 soniya, 6 raqam).
 - Sir Fernet bilan **shifrlab** saqlanadi (`totp_secret_enc`).
@@ -243,25 +247,27 @@ Oqim:
 
 1. `POST /api/auth/google/start/` — server `state`, `nonce`, PKCE
    `code_verifier` yaratadi. `code_challenge = BASE64URL(SHA256(verifier))`.
-   State va verifier Fernet bilan shifrlanadi, TTL 10 daqiqa.
+   State va verifier Fernet bilan shifrlanadi, TTL 10 daqiqa. **`state`** sessiya
+   bilan bog‘lanadi va qaytishda bir marta solishtiriladi (**A6**).
 2. Foydalanuvchi Google rozilik ekraniga yo‘naltiriladi
    (`openid email profile` scope).
 3. `GET /api/auth/google/callback/` — server `state`ni tekshiradi, `code`ni
    `code_verifier` bilan tokenga almashtiradi.
-4. `id_token` **serverda** tekshiriladi:
+4. **`id_token` serverda** tekshiriladi (**A5**):
    - imzo Google JWKS orqali (`verify_oauth2_token`);
    - `iss` = `https://accounts.google.com`;
    - `aud` = `GOOGLE_CLIENT_ID`;
    - `exp` muddati;
    - `nonce` kutilgan qiymatga teng;
    - `email_verified` = `true`.
-5. Email bo‘yicha mavjud hisob bog‘lanadi yoki yangi `participant`
-   yaratiladi. Redirect faqat `FRONTEND_URL` ga.
+5. **`email_verified=true` bo‘lgandagina** (A7) bir xil email bo‘yicha mavjud
+   parol akkaunti bilan xavfsiz bog‘lanadi yoki yangi `participant` yaratiladi.
+   Redirect faqat `FRONTEND_URL` ga.
 
 Testlarda soxta token, nonce nomuvofiqligi, tasdiqlanmagan email va noto‘g‘ri
 state rad etilishi tekshiriladi.
 
-### 4.5. Brute-force himoyasi (A9)
+### 4.5. Qo‘shimcha himoya: brute-force
 
 - `LoginAttempt` jadvalida har bir urinish (email, IP, natija) saqlanadi.
 - 15 daqiqalik oynada 5 marta xato → 15 daqiqa blok.
@@ -269,7 +275,7 @@ state rad etilishi tekshiriladi.
 - Muvaffaqiyatli login hisoblagichni tozalaydi.
 - 2FA kodlari uchun ham alohida urinish limiti bor.
 
-### 4.6. Parolni tiklash (A10)
+### 4.6. Qo‘shimcha himoya: parolni tiklash
 
 - `POST password-reset/request/` har doim bir xil javob qaytaradi
   (account enumeration yo‘q).
@@ -330,9 +336,9 @@ Chipta QR’i `qrcode` paketi bilan canvas’ga chiziladi.
 
 ---
 
-## 6. Audit jurnali (D1–D2)
+## 6. Audit jurnali (D1), sirlar va hash-zanjir (qo‘shimcha / D2)
 
-### 6.1. Yoziladigan hodisalar
+### 6.1. Yoziladigan hodisalar (D1)
 
 `auth.login`, `auth.login_failed`, `auth.logout`, `auth.register`,
 `auth.password_reset`, `auth.2fa_enabled`, `admin.role_changed`,
@@ -343,7 +349,12 @@ Chipta QR’i `qrcode` paketi bilan canvas’ga chiziladi.
 Har bir yozuv: vaqt, aktyor, amal, obyekt turi/ID, natija (`success`,
 `denied`, `failure`), IP, User-Agent, metadata.
 
-### 6.2. Sanitizatsiya
+### 6.2. Sanitizatsiya va sirlar (D2)
+
+Jurnalda parol, token va maxfiy kalitlar saqlanmaydi. Google
+`client_secret` kodda emas, `.env` da (`GOOGLE_CLIENT_SECRET`); haqiqiy `.env`
+`.gitignore` orqali repozitoriyga kirmaydi, `.env.example` da faqat placeholder
+bor. `SECRET_KEY`, `TICKET_SECRET`, `FERNET_KEY` ham shunday.
 
 `safe_metadata` funksiyasi quyidagi kalitlarni **butunlay olib tashlaydi**:
 `password`, `new_password`, `old_password`, `token`, `access_token`,
@@ -351,7 +362,7 @@ Har bir yozuv: vaqt, aktyor, amal, obyekt turi/ID, natija (`success`,
 `totp_secret`, `backup_codes`, `authorization`, `cookie`, `csrfmiddlewaretoken`.
 Bu tasodifan sirni jurnalga yozib qo‘yishning oldini oladi.
 
-### 6.3. Hash-zanjir
+### 6.3. Qo‘shimcha himoya: hash-zanjir
 
 ```
 entry_hash = SHA256(prev_hash | created_at | actor_id | action |
@@ -433,9 +444,9 @@ Testlar uch guruhga bo‘lingan:
 ### 8.2. Natija
 
 ```
-Found 48 test(s).
+Found 57 test(s).
 System check identified no issues (0 silenced).
-Ran 48 tests ... OK
+Ran 57 tests ... OK
 ```
 
 ### 8.3. T1–T12 xaritasi
@@ -453,7 +464,7 @@ Ran 48 tests ... OK
 | T9 | 2FA replay | `test_totp_login_and_replay_protection` | ikkinchi kod `401` |
 | T10 | Google OIDC | PKCE/state/nonce/imzo testlari | soxta token rad |
 | T11 | Reset | `test_reset_token_is_single_use_...` | bir martalik |
-| T12 | Audit | `test_hash_chain_detects_tampering` | zanjir buziladi |
+| T12 | **Variant 22 ABAC qoidasini chetlab o‘tish urinishlari** | `events.tests.VariantRuleBypassTests` (9 test) | UUID, query parametrlari, `organizer_id`, rol oshirish, begona chipta — barchasi `403`/`400`; ma’lumot sizmaydi |
 
 To‘liq matritsa `docs/SECURITY_TESTS.md` da.
 
@@ -546,7 +557,7 @@ Loyiha variant 22 talablarini to‘liq qamrab oladi:
 - **Xavfsizlik**: Argon2id, server-side sessiya + idle/absolute timeout,
   CSRF, 2FA, Google OIDC + PKCE, lockout, enumeration-siz reset,
   mass-assignment himoyasi, admin self-protection, hash-zanjirli audit.
-- **Sifat**: 48 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
+- **Sifat**: 57 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
   va demo ssenariy.
 
 Natijada o‘quv sharoitida ham, kichik real tadbirda ham ishlatish mumkin

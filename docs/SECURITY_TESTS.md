@@ -8,7 +8,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 2
 ```
 
-**Natija: 48 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
+**Natija: 57 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
 metodlariga bog‘laydi.
 
 | № | Tekshiriladigan tahdid | Test(lar) | Kutilgan natija |
@@ -24,7 +24,15 @@ metodlariga bog‘laydi.
 | **T9** | 2FA: TOTP replay, backup kod, o‘chirish | `TwoFactorTests.test_totp_login_and_replay_protection`; `test_backup_code_is_single_use`; `test_disable_2fa_requires_password_and_code` | Bir kod ikki marta ishlamaydi (`401`); backup kod bir martalik; parolsiz/kodsiz o‘chirib bo‘lmaydi |
 | **T10** | Google OIDC: PKCE, state, nonce, imzo, email | `GoogleOAuthTests.test_authorization_url_has_pkce_state_nonce_and_scopes`; `test_callback_rejects_missing_or_invalid_state`; `test_successful_google_callback_creates_session`; `test_verified_google_email_links_existing_account`; `test_unverified_email_cannot_link`; `test_fake_id_token_is_rejected`; `test_nonce_mismatch_is_rejected`; `test_redirect_is_fixed_to_frontend_origin` | `code_challenge`, `state`, `nonce`, `openid email profile`; soxta token/nonce rad; `email_verified=false` rad; redirect faqat `FRONTEND_URL` |
 | **T11** | Parolni tiklash: bir martalik token, enumeration yo‘q | `test_reset_token_is_single_use_and_revokes_sessions`; `test_reset_request_does_not_reveal_unknown_email`; `test_expired_reset_token_is_rejected` | Token bir marta; barcha sessiyalar bekor; mavjud/mavjud emas emailga bir xil javob; muddati o‘tgan token `400` |
-| **T12** | Audit: sanitizatsiya, o‘zgarmaslik, admin-only | `audit.tests.test_metadata_is_sanitized`; `test_hash_chain_detects_tampering`; `test_audit_endpoint_is_admin_only_and_read_only` | Parol/token metadata’da yo‘q; yozuv o‘zgartirilsa zanjir buziladi; oddiy user `403`; PATCH/DELETE `405` |
+| **T12** | **Variant 22 ABAC qoidasini chetlab o‘tish urinishlari** | `events.tests.VariantRuleBypassTests` (9 test): `test_direct_uuid_and_query_parameter_spoofing_are_rejected`, `test_ownership_mass_assignment_on_update_is_rejected`, `test_create_with_spoofed_owner_still_uses_authenticated_user`, `test_own_registrations_list_does_not_leak_foreign_participants`, `test_full_admin_role_escalation_attempt_is_denied`, `test_checkin_by_another_organizer_is_rejected`, `test_forged_ticket_for_foreign_registration_is_rejected`, `test_cancel_foreign_registration_is_rejected`, `test_bypass_attempts_are_written_to_audit_log` | Begona tadbir UUID’si va `?organizer=`, `?event=`, `?role=admin` kabi parametrlar → `403`; `organizer`/`organizer_id` yuborish egani o‘zgartirmaydi; rol oshirish `403`; begona chipta bilan check-in `403`; soxta token `400`; begona registratsiyani bekor qilish `403`; ma’lumot sizmaydi, rad etishlar auditga yoziladi |
+
+## Qo‘shimcha audit testlari
+
+| Holat | Test | Natija |
+|---|---|---|
+| Metadata sanitizatsiyasi | `audit.tests.test_metadata_is_sanitized` | Parol/token jurnalga tushmaydi |
+| Hash-zanjir buzilishi | `test_hash_chain_detects_tampering` | O‘zgartirilgan yozuv aniqlanadi |
+| Faqat admin o‘qiydi | `test_audit_endpoint_is_admin_only_and_read_only` | Oddiy user `403`, PATCH/DELETE `405` |
 
 ## Noyob funksiya testlari (QR check-in)
 

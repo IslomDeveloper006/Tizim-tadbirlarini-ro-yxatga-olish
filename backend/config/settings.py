@@ -3,6 +3,8 @@
 The project intentionally uses server-side sessions instead of JWT.  This makes
 revocation, absolute/idle timeouts and the "logout from every device" feature
 straightforward and avoids the common "JWT cannot be revoked" problem.
+Therefore requirement B5 (short-lived access token, refresh rotation, strict
+JWT alg) is not applicable: no JWT is issued by this project.
 """
 
 import os

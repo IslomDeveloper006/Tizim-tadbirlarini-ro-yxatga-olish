@@ -10,7 +10,7 @@ ro‘yxati, administrator paneli va hash-zanjirli audit jurnali.
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Auth | Server-side session + CSRF, Argon2id, TOTP 2FA, Google OIDC (PKCE) |
-| Sertifikat/test | Django test runner, 48 avtomatik test (T1–T12) |
+| Sertifikat/test | Django test runner, 57 avtomatik test (T1–T12) |
 | Deploy | Docker Compose (PostgreSQL + Gunicorn + build qilingan SPA) |
 
 > **Muhim:** loyiha Firebase Auth / Auth0 / Clerk kabi tayyor autentifikatsiya
@@ -114,7 +114,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 1
 ```
 
-Kutilgan natija: **Ran 48 tests ... OK**.
+Kutilgan natija: **Ran 57 tests ... OK**.
 
 ---
 
@@ -153,35 +153,72 @@ ruxsat = (rol == "organizer") VA (event.organizer_id == user.id)
 
 ## 4. Xavfsizlik talablari → kod xaritasi
 
+Talab raqamlari topshiriq jadvalidagi raqamlar bilan bir xil.
+
+### A. Autentifikatsiya
+
 | Talab | Izoh | Kod / test |
 |---|---|---|
-| A1 | Parol hech qachon plaintext emas | `Argon2PasswordHasher` (settings), `accounts/tests.py` |
-| A2 | Argon2id yoki bcrypt cost ≥ 12 | Argon2id (Django default params), faqat Argon2 hasher |
-| A3 | Parol siyosati | `MinimumLengthValidator(10)` + Django validatorlar, `RegisterPage` indikatori |
-| A4 | Google OAuth 2.0 Authorization Code | `accounts/google.py` |
-| A5 | PKCE (`S256`) | `create_authorization_url`, `handle_callback` |
-| A6 | `openid email profile` scope | `GOOGLE_SCOPES` |
-| A7 | `id_token` server tekshiruvi | `verify_oauth2_token` (JWKS, `iss`, `aud`, `exp`), nonce, `email_verified` |
-| A8 | 2FA (TOTP) | `accounts/two_factor.py`, setup/confirm/verify/disable |
-| A9 | Brute-force lockout | 5 xato / 15 daqiqa → 15 daqiqa blok, DB asosida |
-| A10 | Parolni tiklash, account enumeration yo‘q | Har doim bir xil javob, opaque token hash, 15 daqiqa |
-| B1 | Server-side sessiya | `SESSION_ENGINE = db`, `UserSession` |
-| B2 | HttpOnly / SameSite / Secure | settings (Secure prodda default) |
-| B3 | Idle timeout 30 daqiqa | `SessionTimeoutMiddleware` |
-| B4 | Absolute timeout 12 soat | `SessionTimeoutMiddleware` |
-| B5 | Logout / logout-all / revoke | `LogoutView`, `LogoutAllView`, session revoke |
-| C1 | RBAC | `Role`, `RolePermission`, `HasRBACPermission` |
-| C2 | ABAC (organizer faqat o‘z tadbiri) | `events/permissions.py` |
-| C3 | IDOR himoyasi | Object-level `participant=request.user`, audit testlari |
-| C4 | Mass-assignment himoyasi | Whitelisted serializerlar (`EventCreateSerializer`, `ProfileUpdateSerializer`) |
-| C5 | Admin himoyasi | O‘z rolini o‘zgartirmaslik, o‘zini bloklamaslik, oxirgi admin |
-| D1 | Audit jurnali | `audit/services.py`, append-only, sanitizatsiya |
-| D2 | Hash-zanjir | `prev_hash` + `entry_hash`, `verify_chain`, admin-only API |
-| T1–T12 | Avtomatik testlar | `docs/SECURITY_TESTS.md` |
+| A1 | Login/parol bilan ro‘yxatdan o‘tish va kirish | `RegisterView`, `LoginView`, `accounts/urls.py`; `test_register_hashes_argon2id...`, `test_login_and_me` |
+| A2 | Argon2id (barcha hash’lar `argon2$argon2id$...`, ochiq/MD5/SHA-1 yo‘q) | `PASSWORD_HASHERS = [Argon2PasswordHasher]`, `Argon2id` standart ish parametrlari |
+| A3 | Parol siyosati: ≥10 belgi + keng tarqalgan parollar | `MinimumLengthValidator(10)`, `CommonPasswordValidator`, `validate_password`, `test_password_policy_rejects...` |
+| A4 | Google OAuth Authorization Code + PKCE + `openid email profile` | `create_authorization_url`, `code_challenge_method=S256`, `scope`; `test_authorization_url_has_pkce_state_nonce_and_scopes` |
+| A5 | `id_token` serverda: JWKS imzo, `iss`, `aud`, `exp`, `nonce`, `email_verified` | `verify_google_id_token`, `google.oauth2.id_token.verify_oauth2_token`; `test_fake_id_token_is_rejected`, `test_nonce_mismatch_is_rejected` |
+| A6 | `state` CSRF uchun generatsiya qilinadi va qaytishda solishtiriladi | `OAuthState` (hash, session bog‘liqligi, TTL, bir martalik), `consume_state`; `test_callback_rejects_missing_or_invalid_state` |
+| A7 | Bir email bilan parol va Google akkauntlari faqat tasdiqlangan email’da bog‘lanadi | `resolve_google_user`, `email_verified` tekshiruvi, conflict guard; `test_verified_google_email_links_existing_account`, `test_unverified_email_cannot_link` |
 
-Qo‘shimcha: CSRF barcha unsafe API so‘rovlarida (login/register ham),
-`X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy`, throttling,
-xavfsizlik loglari, `SECURE_*` sozlamalari.
+### B. Sessiya va tokenlar
+
+| Talab | Izoh | Kod / test |
+|---|---|---|
+| B1 | Cookie: `HttpOnly`, `Secure` (production), `SameSite=Lax` | `SESSION_COOKIE_*`, `CSRF_COOKIE_*`; `test_session_cookie_flags` |
+| B2 | Login’dan keyin sessiya ID yangilanadi | `establish_authenticated_session` → `cycle_key()`; `test_session_id_rotates_on_login` |
+| B3 | Harakatsizlik (30 daq) va absolyut (12 soat) muddat | `SessionTimeoutMiddleware` + `UserSession` (serverda); `test_absolute_and_idle_timeouts_are_enforced` |
+| B4 | Logout serverda bekor qiladi + “barcha qurilmalardan chiqish” | `LogoutView`, `LogoutAllView`, `revoke_all_sessions`; `test_logout_all_revokes_other_devices` |
+| B5 | JWT yo‘q → access/refresh rotatsiyasi va `alg` talabi qo‘llanilmaydi | Loyiha faqat server-side session ishlatadi; JWT berilmaydi |
+
+### C. Avtorizatsiya
+
+| Talab | Izoh | Kod / test |
+|---|---|---|
+| C1 | 4 rol va ruxsatlar matritsasi (pastda) | `ROLE_PERMISSIONS` (`0002_seed_rbac.py`), `Role`, `RolePermission` |
+| C2 | Har bir himoyalangan endpoint serverda deny-by-default | Global `IsAuthenticated` + `HasRBACPermission`; `required_permission` har view’da |
+| C3 | Obyekt darajasi: faqat ruxsat etilgan yozuvlar (IDOR) | `participant=request.user`, `can_be_managed_by`; `test_idor_cancel_other_users_registration` |
+| C4 | ABAC: tashkilotchi faqat o‘z tadbiri ishtirokchilarini ko‘radi | `can_view_event_registrations`, `EventViewSet.registrations`; **T12** bypass urinishlari |
+| C5 | Admin rollarni beradi/oladi, o‘z rolini oshira olmaydi | `AdminRoleUpdateView`, self-change/last-admin/self-block himoyasi |
+
+### D. Audit
+
+| Talab | Izoh | Kod / test |
+|---|---|---|
+| D1 | Login/logout/xato/rol/ruxsat rad etish: vaqt, foydalanuvchi, IP, natija | `log_event`, `AccessAuditMiddleware`, `AuditLog` jadvali |
+| D2 | Jurnalda sir yo‘q; `client_secret` kodda emas, `.env` da | `safe_metadata`, `.env.example`, `.gitignore`; `test_metadata_is_sanitized` |
+
+**Ruxsatlar matritsasi** (rol × ruxsat kodi):
+
+| Ruxsat kodi | participant | organizer | volunteer | admin |
+|---|:---:|:---:|:---:|:---:|
+| `event.read` | ✓ | ✓ | ✓ | ✓ |
+| `event.create` | — | ✓ | — | ✓ |
+| `event.update` / `event.delete` | — | ✓ (faqat o‘zi) | — | ✓ |
+| `registration.create` | ✓ | — | — | ✓ |
+| `registration.read.own` / `registration.cancel.own` | ✓ | — | — | ✓ |
+| `registration.read.event` | — | ✓ (faqat o‘zi) | — | ✓ |
+| `checkin.perform` | — | — | ✓ | ✓ |
+| `admin.users.manage` / `admin.audit.read` | — | — | — | ✓ |
+
+**Qo‘shimcha himoyalar** (topshirish jadvalidan tashqari): CSRF barcha unsafe
+so‘rovlarda, 2FA, brute-force lockout, bir martalik parol tiklash,
+mass-assignment himoyasi, `X-Frame-Options: DENY`, `nosniff`,
+`Referrer-Policy`, throttling, hash-zanjirli audit.
+
+### Testlar T1–T12
+
+To‘liq matritsa: [`docs/SECURITY_TESTS.md`](docs/SECURITY_TESTS.md).
+**T12** — variant 22 qoidasini (ABAC) chetlab o‘tishga qaratilgan urinishlar:
+to‘g‘ridan-to‘g‘ri UUID, query parametrlari, `organizer_id` mass-assignment,
+rol oshirish, begona chipta bilan check-in; barchasi `403`/`400` va hech qanday
+ma’lumot sizmaydi.
 
 ---
 

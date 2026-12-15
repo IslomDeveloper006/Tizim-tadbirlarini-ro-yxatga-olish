@@ -149,11 +149,11 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 1
 ```
 
-Natija: `Ran 48 tests ... OK`.
+Natija: `Ran 57 tests ... OK`.
 
 **Yakuniy matn:**
 
-> “48 avtomatik test T1–T12 talablarini qamraydi: IDOR, ABAC, CSRF,
+> “57 avtomatik test T1–T12 talablarini qamraydi: IDOR, ABAC, CSRF,
 > brute-force, sessiya, parol, 2FA, OAuth, reset va audit. Loyiha Docker
 > Compose bilan PostgreSQL’da ishga tushadi. README va hisobot repoda.”
 

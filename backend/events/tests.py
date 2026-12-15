@@ -217,7 +217,7 @@ class CheckInTests(BaseApiTestCase):
         self.assertEqual(response.status_code, 409)
 
     def test_organizer_cannot_check_in_other_event_participant(self):
-        """T12: variant rule bypass attempt."""
+        """Check-in is reserved for the volunteer role."""
         self.authenticate_client(self.organizer2)
         response = self.client.post(
             "/api/checkin/",
@@ -226,3 +226,149 @@ class CheckInTests(BaseApiTestCase):
         )
         self.assertEqual(response.status_code, 403)
         self.assertNotIn("part@example.com", str(response.data))
+
+
+class VariantRuleBypassTests(BaseApiTestCase):
+    """T12: deliberate attempts to bypass variant 22's ABAC rule.
+
+    Rule: an organizer may only see participants of events they organize, and
+    only a volunteer may perform check-in.  Every bypass vector below must be
+    rejected by the server even when valid UUIDs/IDs are known.
+    """
+
+    def setUp(self):
+        self.victim_organizer = self.create_user("victim-org@example.com", ["organizer"])
+        self.attacker = self.create_user("attacker-org@example.com", ["organizer"])
+        self.victim_participant = self.create_user(
+            "victim-part@example.com", ["participant"]
+        )
+        self.victim_event = self.create_event(
+            self.victim_organizer, title="Boshqa tashkilotchi tadbiri"
+        )
+        self.attacker_event = self.create_event(
+            self.attacker, title="Hujumchi tadbiri"
+        )
+        self.foreign_registration = self.register_for(
+            self.victim_event, self.victim_participant
+        )
+
+    def test_direct_uuid_and_query_parameter_spoofing_are_rejected(self):
+        self.authenticate_client(self.attacker)
+        url = f"/api/events/{self.victim_event.pk}/registrations/"
+        suffixes = (
+            "",
+            f"?organizer={self.attacker.pk}",
+            f"?organizer_id={self.attacker.pk}",
+            f"?event={self.attacker_event.pk}",
+            "?role=admin",
+            "?status=published",
+        )
+        for suffix in suffixes:
+            response = self.client.get(url + suffix)
+            self.assertEqual(response.status_code, 403, suffix)
+            self.assertNotIn(self.victim_participant.email, str(response.data))
+
+    def test_ownership_mass_assignment_on_update_is_rejected(self):
+        self.authenticate_client(self.attacker)
+        response = self.client.patch(
+            f"/api/events/{self.victim_event.pk}/",
+            {
+                "organizer": self.attacker.pk,
+                "organizer_id": self.attacker.pk,
+                "title": "O'zgartirildi",
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.victim_event.refresh_from_db()
+        self.assertEqual(self.victim_event.organizer_id, self.victim_organizer.pk)
+        self.assertEqual(self.victim_event.title, "Boshqa tashkilotchi tadbiri")
+
+    def test_own_registrations_list_does_not_leak_foreign_participants(self):
+        self.authenticate_client(self.attacker)
+        # Organizers have no "read own ticket" permission: deny by default.
+        response = self.client.get("/api/registrations/my/")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn(self.victim_participant.email, str(response.data))
+        mine = self.client.get("/api/events/mine/")
+        ids = {row["id"] for row in mine.data["results"]}
+        self.assertNotIn(str(self.victim_event.pk), ids)
+
+    def test_create_with_spoofed_owner_still_uses_authenticated_user(self):
+        self.authenticate_client(self.attacker)
+        starts = timezone.now() + timedelta(days=7)
+        response = self.client.post(
+            "/api/events/",
+            {
+                "title": "Rollarni soxtalashtirish urinishi",
+                "venue": "Toshkent",
+                "starts_at": starts.isoformat(),
+                "ends_at": (starts + timedelta(hours=2)).isoformat(),
+                "status": "published",
+                "capacity": 5,
+                "organizer": self.victim_organizer.pk,
+                "organizer_id": self.victim_organizer.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        created = Event.objects.get(pk=response.data["id"])
+        self.assertEqual(created.organizer_id, self.attacker.pk)
+
+    def test_full_admin_role_escalation_attempt_is_denied(self):
+        participant = self.create_user("escalator@example.com", ["participant"])
+        self.authenticate_client(participant)
+        response = self.client.put(
+            f"/api/auth/admin/users/{participant.pk}/roles/",
+            {"roles": ["admin", "organizer"]},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        participant.refresh_from_db()
+        self.assertEqual(participant.role_codes, ["participant"])
+
+    def test_checkin_by_another_organizer_is_rejected(self):
+        self.authenticate_client(self.attacker)
+        response = self.client.post(
+            "/api/checkin/",
+            {"token": self.foreign_registration.ticket_token},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.foreign_registration.refresh_from_db()
+        self.assertEqual(self.foreign_registration.status, Registration.Status.REGISTERED)
+
+    def test_forged_ticket_for_foreign_registration_is_rejected(self):
+        volunteer = self.create_user("bypass-vol@example.com", ["volunteer"])
+        self.authenticate_client(volunteer)
+        forged = make_ticket_token(self.foreign_registration.pk)[:-4] + "dead"
+        response = self.client.post(
+            "/api/checkin/", {"token": forged}, format="json"
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["code"], "invalid_ticket")
+        self.foreign_registration.refresh_from_db()
+        self.assertEqual(self.foreign_registration.status, Registration.Status.REGISTERED)
+
+    def test_cancel_foreign_registration_is_rejected(self):
+        self.authenticate_client(self.attacker)
+        response = self.client.post(
+            f"/api/registrations/{self.foreign_registration.pk}/cancel/"
+        )
+        # RBAC denies the action before an object is looked up.
+        self.assertEqual(response.status_code, 403)
+        self.foreign_registration.refresh_from_db()
+        self.assertEqual(self.foreign_registration.status, Registration.Status.REGISTERED)
+
+    def test_bypass_attempts_are_written_to_audit_log(self):
+        from audit.models import AuditLog
+
+        self.authenticate_client(self.attacker)
+        self.client.get(f"/api/events/{self.victim_event.pk}/registrations/")
+        denied = AuditLog.objects.filter(
+            action="access.denied", actor=self.attacker
+        )
+        self.assertTrue(denied.exists())
+        self.assertIn(
+            str(self.victim_event.pk), denied.latest("id").metadata.get("path", "")
+        )
