@@ -481,6 +481,26 @@ class AdminPanelTests(BaseApiTestCase):
         )
         self.assertEqual(self_attempt.status_code, 403)
 
+    def test_admin_cannot_block_self_and_attempt_is_audited(self):
+        from audit.models import AuditLog
+
+        admin = self.create_user("admin-self@example.com", ["admin"])
+        self.authenticate_client(admin)
+        response = self.client.post(
+            f"/api/auth/admin/users/{admin.pk}/block/",
+            {"blocked": True, "reason": "self"},
+            format="json",
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.data["code"], "self_block_forbidden")
+        admin.refresh_from_db()
+        self.assertFalse(admin.is_blocked)
+        self.assertTrue(
+            AuditLog.objects.filter(
+                action="admin.self_block.denied", actor=admin
+            ).exists()
+        )
+
     def test_last_admin_cannot_be_demoted_by_non_admin_manager(self):
         # Defensive rule: an account that can manage users but is not an admin
         # cannot remove the final admin role.

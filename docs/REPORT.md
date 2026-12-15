@@ -9,7 +9,7 @@
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Autentifikatsiya | O‘z kodimiz: server-side session, CSRF, Argon2id, TOTP, Google OIDC + PKCE |
-| Testlar | 57 avtomatik test (T1–T12 talablari qamrab olingan) |
+| Testlar | 58 avtomatik test (T1–T12 talablari qamrab olingan) |
 | Deploy | Docker Compose: PostgreSQL + Gunicorn + build qilingan SPA |
 
 ---
@@ -444,9 +444,9 @@ Testlar uch guruhga bo‘lingan:
 ### 8.2. Natija
 
 ```
-Found 57 test(s).
+Found 58 test(s).
 System check identified no issues (0 silenced).
-Ran 57 tests ... OK
+Ran 58 tests ... OK
 ```
 
 ### 8.3. T1–T12 xaritasi
@@ -557,7 +557,7 @@ Loyiha variant 22 talablarini to‘liq qamrab oladi:
 - **Xavfsizlik**: Argon2id, server-side sessiya + idle/absolute timeout,
   CSRF, 2FA, Google OIDC + PKCE, lockout, enumeration-siz reset,
   mass-assignment himoyasi, admin self-protection, hash-zanjirli audit.
-- **Sifat**: 57 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
+- **Sifat**: 58 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
   va demo ssenariy.
 
 Natijada o‘quv sharoitida ham, kichik real tadbirda ham ishlatish mumkin

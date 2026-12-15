@@ -10,7 +10,7 @@ ro‘yxati, administrator paneli va hash-zanjirli audit jurnali.
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Auth | Server-side session + CSRF, Argon2id, TOTP 2FA, Google OIDC (PKCE) |
-| Sertifikat/test | Django test runner, 57 avtomatik test (T1–T12) |
+| Sertifikat/test | Django test runner, 58 avtomatik test (T1–T12) |
 | Deploy | Docker Compose (PostgreSQL + Gunicorn + build qilingan SPA) |
 
 > **Muhim:** loyiha Firebase Auth / Auth0 / Clerk kabi tayyor autentifikatsiya
@@ -114,7 +114,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 1
 ```
 
-Kutilgan natija: **Ran 57 tests ... OK**.
+Kutilgan natija: **Ran 58 tests ... OK**.
 
 ---
 

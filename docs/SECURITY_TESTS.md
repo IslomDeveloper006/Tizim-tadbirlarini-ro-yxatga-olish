@@ -8,7 +8,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 2
 ```
 
-**Natija: 57 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
+**Natija: 58 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
 metodlariga bog‘laydi.
 
 | № | Tekshiriladigan tahdid | Test(lar) | Kutilgan natija |
