@@ -6,6 +6,7 @@ from .views import (
     EventViewSet,
     MyRegistrationsView,
     RegistrationCancelView,
+    RegistrationDetailView,
 )
 
 router = DefaultRouter()
@@ -13,6 +14,11 @@ router.register("events", EventViewSet, basename="event")
 
 urlpatterns = [
     path("registrations/my/", MyRegistrationsView.as_view(), name="my-registrations"),
+    path(
+        "registrations/<uuid:registration_id>/",
+        RegistrationDetailView.as_view(),
+        name="registration-detail",
+    ),
     path(
         "registrations/<uuid:registration_id>/cancel/",
         RegistrationCancelView.as_view(),

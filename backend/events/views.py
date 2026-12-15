@@ -285,6 +285,21 @@ class MyRegistrationsView(APIView):
         )
 
 
+class RegistrationDetailView(APIView):
+    """Owner-scoped ticket lookup; avoids scanning paginated 'my' registrations."""
+
+    permission_classes = [IsAuthenticated, HasRBACPermission]
+    required_permission = "registration.read.own"
+
+    def get(self, request, registration_id):
+        registration = get_object_or_404(
+            Registration.objects.select_related("event"),
+            pk=registration_id,
+            participant=request.user,
+        )
+        return Response(RegistrationSerializer(registration).data)
+
+
 class RegistrationCancelView(APIView):
     permission_classes = [IsAuthenticated, HasRBACPermission]
     required_permission = "registration.cancel.own"

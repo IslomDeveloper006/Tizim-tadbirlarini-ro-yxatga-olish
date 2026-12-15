@@ -141,6 +141,21 @@ class RegistrationFlowTests(BaseApiTestCase):
         registration.refresh_from_db()
         self.assertEqual(registration.status, Registration.Status.REGISTERED)
 
+    def test_owner_can_fetch_registration_detail_without_list_truncation(self):
+        registration = self.register_for(self.event, self.participant)
+        self.authenticate_client(self.participant)
+        response = self.client.get(f"/api/registrations/{registration.pk}/")
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(str(response.data["id"]), str(registration.pk))
+        self.assertEqual(response.data["event_id"], str(self.event.pk))
+        self.assertTrue(response.data["ticket_token"].startswith("EVT1."))
+
+    def test_registration_detail_is_object_scoped(self):
+        registration = self.register_for(self.event, self.participant2)
+        self.authenticate_client(self.participant)
+        response = self.client.get(f"/api/registrations/{registration.pk}/")
+        self.assertEqual(response.status_code, 404)
+
     def test_cancel_own_registration(self):
         self.authenticate_client(self.participant)
         create = self.client.post(f"/api/events/{self.event.pk}/register/")

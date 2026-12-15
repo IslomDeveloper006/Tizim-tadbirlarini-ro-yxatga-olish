@@ -8,12 +8,12 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 2
 ```
 
-**Natija: 58 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
+**Natija: 60 test, OK.** Quyidagi jadval talab qilingan T1–T12 ni aniq test
 metodlariga bog‘laydi.
 
 | № | Tekshiriladigan tahdid | Test(lar) | Kutilgan natija |
 |---|---|---|---|
-| **T1** | IDOR: boshqa foydalanuvchi obyektiga murojaat | `events.tests.RegistrationFlowTests.test_idor_cancel_other_users_registration`; `EventAuthorizationTests.test_horizontal_privilege_escalation_on_event_update` | `404` (registratsiya egasi bo‘lmaganda) / `403` (tadbirni tahrirlash), ma’lumot o‘zgarmaydi |
+| **T1** | IDOR: boshqa foydalanuvchi obyektiga murojaat | `events.tests.RegistrationFlowTests.test_idor_cancel_other_users_registration`; `test_registration_detail_is_object_scoped`; `test_owner_can_fetch_registration_detail_without_list_truncation`; `EventAuthorizationTests.test_horizontal_privilege_escalation_on_event_update` | `404` (registratsiya egasi bo‘lmaganda) / `403` (tadbirni tahrirlash), ma’lumot o‘zgarmaydi; egasi o‘z chiptasini to‘g‘ridan-to‘g‘ri oladi |
 | **T2** | ABAC buzilishi: tashkilotchi boshqa tadbir ishtirokchilarini ko‘rishi | `test_organizer_only_sees_own_event_participants_abac`; `test_volunteer_cannot_read_participants`; `test_draft_of_another_organizer_is_hidden` | O‘z tadbiri `200`, begona tadbir `403`, javobda begona email yo‘q |
 | **T3** | Rol eskalatsiyasi / mass-assignment | `test_mass_assignment_cannot_escalate_role`; `test_organizer_creates_event_and_cannot_mass_assign_owner`; `test_participant_cannot_create_event`; `test_only_admin_can_list_users` | `organizer`/`roles` maydonlari e’tiborsiz; `403` |
 | **T4** | Autentifikatsiyasiz kirish | `SessionSecurityTests.test_logout_invalidates_old_cookie`; `test_absolute_and_idle_timeouts_are_enforced`; `PasswordResetTests.test_reset_token_is_single_use_and_revokes_sessions`; `AdminPanelTests.test_blocking_revokes_sessions_and_prevents_login` | Eski/bekor qilingan cookie bilan `/api/auth/me/` → `401` |

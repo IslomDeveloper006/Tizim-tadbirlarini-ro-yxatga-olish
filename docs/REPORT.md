@@ -9,7 +9,7 @@
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Autentifikatsiya | O‘z kodimiz: server-side session, CSRF, Argon2id, TOTP, Google OIDC + PKCE |
-| Testlar | 58 avtomatik test (T1–T12 talablari qamrab olingan) |
+| Testlar | 60 avtomatik test (T1–T12 talablari qamrab olingan) |
 | Deploy | Docker Compose: PostgreSQL + Gunicorn + build qilingan SPA |
 
 ---
@@ -151,13 +151,26 @@ Muhim qarorlar:
 | Ko‘ngilli | `volunteer` | Faqat QR check-in |
 | Administrator | `admin` | Rollar, bloklash, sessiyalar, audit (texnik istisno) |
 
-Ruxsatlar `accounts/migrations/0002_seed_rbac.py` migratsiyasida seed qilinadi:
+Ruxsatlar `accounts/constants.py` da aniqlanib,
+`accounts/migrations/0002_seed_rbac.py` migratsiyasida seed qilinadi:
 `event.read`, `event.create`, `event.update`, `event.delete`,
-`registration.create`, `registration.read_own`, `registration.read_event`,
-`checkin.perform`, `user.manage`, `audit.read`, `session.read_own`,
-`session.revoke_own` va h.k. Ko‘ngillida faqat `event.read` va
-`checkin.perform` bor — bu “faqat check-in” talabini RBAC darajasida
-ta’minlaydi.
+`registration.create`, `registration.read.own`, `registration.cancel.own`,
+`registration.read.event`, `checkin.perform`, `admin.users.manage`,
+`admin.audit.read`.
+
+| Ruxsat kodi | participant | organizer | volunteer | admin |
+|---|:---:|:---:|:---:|:---:|
+| `event.read` | ✓ | ✓ | ✓ | ✓ |
+| `event.create` | — | ✓ | — | ✓ |
+| `event.update` / `event.delete` | — | ✓ | — | ✓ |
+| `registration.create` | ✓ | — | — | ✓ |
+| `registration.read.own` / `registration.cancel.own` | ✓ | — | — | ✓ |
+| `registration.read.event` | — | ✓ | — | ✓ |
+| `checkin.perform` | — | — | ✓ | ✓ |
+| `admin.users.manage` / `admin.audit.read` | — | — | — | ✓ |
+
+Ko‘ngillida faqat `event.read` va `checkin.perform` bor — bu “faqat check-in”
+talabini RBAC darajasida ta’minlaydi.
 
 ### 3.2. Majburiy ABAC qoidasi
 
@@ -182,6 +195,12 @@ serializer tomonidan qabul qilinmaydi. Tadbir yaratishda `EventCreateSerializer`
 faqat `title, description, venue, starts_at, ends_at, status, capacity`
 maydonlarini oladi — `organizer` maydonini yuborib tadbirni boshqa nomga
 yozib bo‘lmaydi. Profil yangilashda faqat `full_name` ruxsat etilgan.
+
+Chipta ma’lumotini olish uchun `GET /api/registrations/{id}/` endpointi ham
+`participant=request.user` filtri bilan obyekt darajasida tekshiradi. Frontend
+`my_registrations` ro‘yxatining faqat birinchi 100 yozuvini skanlash o‘rniga
+shu endpointdan foydalanadi, shuning uchun sahifalash tufayli chipta “yo‘q”
+deb ko‘rsatilmaydi.
 
 ### 3.4. Administrator himoyasi (C5)
 
@@ -444,9 +463,9 @@ Testlar uch guruhga bo‘lingan:
 ### 8.2. Natija
 
 ```
-Found 58 test(s).
+Found 60 test(s).
 System check identified no issues (0 silenced).
-Ran 58 tests ... OK
+Ran 60 tests ... OK
 ```
 
 ### 8.3. T1–T12 xaritasi
@@ -557,7 +576,7 @@ Loyiha variant 22 talablarini to‘liq qamrab oladi:
 - **Xavfsizlik**: Argon2id, server-side sessiya + idle/absolute timeout,
   CSRF, 2FA, Google OIDC + PKCE, lockout, enumeration-siz reset,
   mass-assignment himoyasi, admin self-protection, hash-zanjirli audit.
-- **Sifat**: 58 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
+- **Sifat**: 60 avtomatik test (T1–T12), Docker Compose, to‘liq hujjatlar
   va demo ssenariy.
 
 Natijada o‘quv sharoitida ham, kichik real tadbirda ham ishlatish mumkin

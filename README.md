@@ -10,7 +10,7 @@ ro‘yxati, administrator paneli va hash-zanjirli audit jurnali.
 | Ma’lumotlar bazasi | PostgreSQL 16 (psycopg 3) |
 | Frontend | React 18, TypeScript, Vite 6, React Router 6 |
 | Auth | Server-side session + CSRF, Argon2id, TOTP 2FA, Google OIDC (PKCE) |
-| Sertifikat/test | Django test runner, 58 avtomatik test (T1–T12) |
+| Sertifikat/test | Django test runner, 60 avtomatik test (T1–T12) |
 | Deploy | Docker Compose (PostgreSQL + Gunicorn + build qilingan SPA) |
 
 > **Muhim:** loyiha Firebase Auth / Auth0 / Clerk kabi tayyor autentifikatsiya
@@ -114,7 +114,7 @@ $env:DJANGO_SETTINGS_MODULE = "config.settings_test"
 .\.venv\Scripts\python.exe backend\manage.py test accounts events audit -v 1
 ```
 
-Kutilgan natija: **Ran 58 tests ... OK**.
+Kutilgan natija: **Ran 60 tests ... OK**.
 
 ---
 
@@ -183,7 +183,7 @@ Talab raqamlari topshiriq jadvalidagi raqamlar bilan bir xil.
 |---|---|---|
 | C1 | 4 rol va ruxsatlar matritsasi (pastda) | `ROLE_PERMISSIONS` (`0002_seed_rbac.py`), `Role`, `RolePermission` |
 | C2 | Har bir himoyalangan endpoint serverda deny-by-default | Global `IsAuthenticated` + `HasRBACPermission`; `required_permission` har view’da |
-| C3 | Obyekt darajasi: faqat ruxsat etilgan yozuvlar (IDOR) | `participant=request.user`, `can_be_managed_by`; `test_idor_cancel_other_users_registration` |
+| C3 | Obyekt darajasi: faqat ruxsat etilgan yozuvlar (IDOR) | `participant=request.user`, `can_be_managed_by`; egalik bo‘yicha `/api/registrations/{id}/`; `test_idor_cancel_other_users_registration`, `test_registration_detail_is_object_scoped` |
 | C4 | ABAC: tashkilotchi faqat o‘z tadbiri ishtirokchilarini ko‘radi | `can_view_event_registrations`, `EventViewSet.registrations`; **T12** bypass urinishlari |
 | C5 | Admin rollarni beradi/oladi, o‘z rolini oshira olmaydi | `AdminRoleUpdateView`, self-change/last-admin/self-block himoyasi |
 
