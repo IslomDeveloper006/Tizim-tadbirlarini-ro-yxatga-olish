@@ -44,6 +44,26 @@ Demo akkauntlar (parol: `DemoPass!2026`):
 
 ---
 
+## 1.1. PostgreSQL’siz tezkor demo (faqat lokal)
+
+Agar lokal PostgreSQL paroli bo‘lmasa, `config.settings_local` (faqat
+lokal, git’ga kirmaydi) faylli SQLite bilan ishlaydi. Production va testlar
+PostgreSQL/xotira SQLite sxemasida qoladi.
+
+```powershell
+# config/settings_local.py ni yarating (config/settings.py dan import qilib,
+# DATABASES ni sqlite3 ga, cookie’larni HTTP uchun False ga o‘zgartiring)
+$env:DJANGO_SETTINGS_MODULE = "config.settings_local"
+.\.venv\Scripts\python.exe backend\manage.py migrate
+.\.venv\Scripts\python.exe backend\manage.py seed_demo
+.\.venv\Scripts\python.exe backend\manage.py runserver 127.0.0.1:8000
+```
+
+Frontend alohida: `cd frontend; npm install; npm run dev` → `http://localhost:5173`.
+Ikkala xizmat ishlayotganda: **http://localhost:5173**.
+
+---
+
 ## 2. Lokal ishga tushirish (PostgreSQL + Vite dev server)
 
 ### 2.1. PostgreSQL

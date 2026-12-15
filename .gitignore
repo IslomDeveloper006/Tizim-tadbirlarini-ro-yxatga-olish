@@ -49,3 +49,8 @@ Thumbs.db
 .coverage
 htmlcov/
 coverage.xml
+
+# Local-only Django settings/db
+backend/config/settings_local.py
+backend/db.sqlite3
+
