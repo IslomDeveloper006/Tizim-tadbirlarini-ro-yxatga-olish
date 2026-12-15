@@ -63,7 +63,7 @@ class EventViewSet(viewsets.ModelViewSet):
             )
         else:
             qs = Event.objects.filter(status=EventStatus.PUBLISHED)
-        qs = qs.select_related("organizer").annotate(
+        qs = qs.select_related("organizer").order_by("-starts_at", "-created_at").annotate(
             participant_count_annotated=Count(
                 "registrations",
                 filter=Q(
@@ -152,6 +152,7 @@ class EventViewSet(viewsets.ModelViewSet):
         qs = (
             Event.objects.filter(organizer=request.user)
             .select_related("organizer")
+            .order_by("-starts_at", "-created_at")
             .annotate(
                 participant_count_annotated=Count(
                     "registrations",
