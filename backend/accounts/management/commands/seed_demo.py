@@ -66,7 +66,7 @@ class Command(BaseCommand):
         )
         organizer = upsert(
             "organizer@eventpass.uz",
-            "Tashkilotchi Tohir",
+            "Tashkilotchi Islom",
             [ROLE_ORGANIZER],
         )
         organizer2 = upsert(
