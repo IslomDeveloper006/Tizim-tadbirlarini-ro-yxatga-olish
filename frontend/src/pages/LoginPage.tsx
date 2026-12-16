@@ -47,7 +47,7 @@ export function LoginPage() {
 
   function fillDemo(demoEmail: string) {
     setEmail(demoEmail);
-    setPassword("DemoPass!2026");
+    setPassword("Ax-2402");
   }
 
   return (
@@ -167,9 +167,9 @@ export function LoginPage() {
             <div className="demo-grid">
               {[
                 ["Admin", "admin@eventpass.uz"],
-                ["Tashkilotchi", "organizer@eventpass.uz"],
-                ["Ko‘ngilli", "volunteer@eventpass.uz"],
-                ["Ishtirokchi", "participant@eventpass.uz"],
+                ["Islom (Tashkilotchi)", "islom@gmail.com"],
+                ["Elbek (Ko'ngilli)", "elbek@gmail.com"],
+                ["Shahzod (Ishtirokchi)", "shahzod@gmail.com"],
               ].map(([label, demoEmail]) => (
                 <button
                   type="button"
@@ -182,7 +182,7 @@ export function LoginPage() {
                 </button>
               ))}
             </div>
-            <p className="muted small">Parol: DemoPass!2026</p>
+            <p className="muted small">Parol: Ax-2402</p>
           </details>
         </div>
       </section>

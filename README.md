@@ -32,15 +32,15 @@ docker compose up --build
 `web` konteyneri migratsiyalarni bajaradi, demo ma’lumotlarni yaratadi va
 Gunicorn’ni ko‘taradi. Brauzerda: **http://localhost:8000**
 
-Demo akkauntlar (parol: `DemoPass!2026`):
+Demo akkauntlar (parol: `Ax-2402`):
 
 | Rol | Email |
 |---|---|
 | Administrator | `admin@eventpass.uz` |
-| Tashkilotchi | `organizer@eventpass.uz` |
+| Tashkilotchi (Islom) | `islom@gmail.com` |
 | 2-tashkilotchi (ABAC testi uchun) | `organizer2@eventpass.uz` |
-| Ko‘ngilli | `volunteer@eventpass.uz` |
-| Ishtirokchi | `participant@eventpass.uz` |
+| Ko‘ngilli (Elbek) | `elbek@gmail.com` |
+| Ishtirokchi (Shahzod) | `shahzod@gmail.com` |
 
 ---
 
@@ -265,12 +265,12 @@ Swagger: **http://localhost:8000/api/docs/** · Schema: `/api/schema/`
 
 ## 6. Demo stsenariy (5 daqiqa)
 
-1. `participant@eventpass.uz` bilan kirib, “Yoshlar innovatsiya forumi”ga
+1. `shahzod@gmail.com` (Shahzod) bilan kirib, “Yoshlar innovatsiya forumi”ga
    ro‘yxatdan o‘ting → QR chipta paydo bo‘ladi.
-2. `volunteer@eventpass.uz` bilan kirib, `/checkin` sahifasida QR’ni skanerlang
+2. `elbek@gmail.com` (Elbek) bilan kirib, `/checkin` sahifasida QR’ni skanerlang
    yoki token nusxasini kiriting → check-in muvaffaqiyatli.
 3. Xuddi shu tokenni qayta kiriting → `409 already_checked_in`.
-4. `organizer@eventpass.uz` bilan kirib, o‘z tadbiri ishtirokchilarini ko‘ring.
+4. `islom@gmail.com` (Islom) bilan kirib, o‘z tadbiri ishtirokchilarini ko‘ring.
    `organizer2` tadbirining UUID’siga API orqali murojaat qiling → `403`.
 5. `admin@eventpass.uz` bilan audit jurnalini oching va “Hash-zanjirni
    tekshirish” tugmasini bosing.

@@ -22,7 +22,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        password = os.getenv("DEMO_PASSWORD", "DemoPass!2026")
+        password = os.getenv("DEMO_PASSWORD", "Ax-2402")
         roles = {role.code: role for role in Role.objects.all()}
         missing = {
             ROLE_PARTICIPANT,
@@ -65,8 +65,8 @@ class Command(BaseCommand):
             is_staff=True,
         )
         organizer = upsert(
-            "organizer@eventpass.uz",
-            "Tashkilotchi Islom",
+            "islom@gmail.com",
+            "Islom (Tashkilotchi)",
             [ROLE_ORGANIZER],
         )
         organizer2 = upsert(
@@ -75,13 +75,13 @@ class Command(BaseCommand):
             [ROLE_ORGANIZER],
         )
         volunteer = upsert(
-            "volunteer@eventpass.uz",
-            "Ko'ngilli Kamola",
+            "elbek@gmail.com",
+            "Elbek (Ko'ngilli)",
             [ROLE_VOLUNTEER],
         )
         participant = upsert(
-            "participant@eventpass.uz",
-            "Ishtirokchi Islom",
+            "shahzod@gmail.com",
+            "Shahzod (Ishtirokchi)",
             [ROLE_PARTICIPANT],
         )
         participant2 = upsert(
@@ -141,10 +141,10 @@ class Command(BaseCommand):
         self.stdout.write(self.style.SUCCESS("Demo ma'lumotlar tayyor."))
         self.stdout.write("")
         self.stdout.write("  Admin:        admin@eventpass.uz")
-        self.stdout.write("  Tashkilotchi: organizer@eventpass.uz")
+        self.stdout.write("  Tashkilotchi: islom@gmail.com")
         self.stdout.write("  2-tashkilotchi: organizer2@eventpass.uz")
-        self.stdout.write("  Ko'ngilli:    volunteer@eventpass.uz")
-        self.stdout.write("  Ishtirokchi:  participant@eventpass.uz")
+        self.stdout.write("  Ko'ngilli:    elbek@gmail.com")
+        self.stdout.write("  Ishtirokchi:  shahzod@gmail.com")
         self.stdout.write("  Parol:        " + password)
         self.stdout.write("")
         self.stdout.write(f"  Demo chipta tokeni: {registration.ticket_token}")

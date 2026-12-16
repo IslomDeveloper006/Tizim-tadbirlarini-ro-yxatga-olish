@@ -8,11 +8,11 @@ Videoni 2 qismga bo‘lish mumkin: **asosiy oqim** va **xavfsizlik isbotlari**.
 
 1. `.env` tayyor, `python manage.py migrate && python manage.py seed_demo`.
 2. Brauzerda 4 ta profil/inkognito oyna:
-   - Ishtirokchi (`participant@eventpass.uz`)
-   - Ko‘ngilli (`volunteer@eventpass.uz`)
-   - Tashkilotchi (`organizer@eventpass.uz`)
+   - Ishtirokchi / Shahzod (`shahzod@gmail.com`)
+   - Ko‘ngilli / Elbek (`elbek@gmail.com`)
+   - Tashkilotchi / Islom (`islom@gmail.com`)
    - Administrator (`admin@eventpass.uz`)
-3. Parol: `DemoPass!2026`.
+3. Parol: `Ax-2402`.
 4. Eslatma: 2FA demo uchun authenticator ilovasi (Google Authenticator) ochiq.
 
 ---
