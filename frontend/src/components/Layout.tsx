@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import { roleLabel, useAuth } from "../auth/AuthContext";
-import { initials } from "./ui";
+import { ErrorBanner, initials } from "./ui";
 
 type IconName =
   | "home"
@@ -101,20 +101,23 @@ type NavItem = {
 };
 
 export function Layout() {
-  const { user, hasRole, logout } = useAuth();
+  const { user, hasRole, can, logout } = useAuth();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  // Check-in backendda ham faqat ko‘ngilli roli va checkin.perform ruxsati
+  // bilan bajariladi, shuning uchun adminlarga bu havola ko‘rsatilmaydi.
+  const checkInItems: NavItem[] =
+    hasRole("volunteer") && can("checkin.perform")
+      ? [{ to: "/checkin", label: "QR check-in", icon: "scan" }]
+      : [];
 
   const items: NavItem[] = [
     { to: "/", label: "Bosh sahifa", icon: "home", end: true },
     { to: "/events", label: "Tadbirlar", icon: "calendar" },
     { to: "/tickets", label: "Mening chiptalarim", icon: "ticket" },
-    {
-      to: "/checkin",
-      label: "QR check-in",
-      icon: "scan",
-      roles: ["volunteer"],
-    },
+    ...checkInItems,
     {
       to: "/organizer/events",
       label: "Mening tadbirlarim",
@@ -141,8 +144,17 @@ export function Layout() {
   );
 
   async function handleLogout() {
-    await logout();
-    navigate("/login", { replace: true });
+    setError(null);
+    try {
+      const result = await logout();
+      if (!result.ok) {
+        setError("Chiqish bajarilmadi.");
+        return;
+      }
+      navigate("/login", { replace: true });
+    } catch (err) {
+      setError(err);
+    }
   }
 
   return (
@@ -213,6 +225,7 @@ export function Layout() {
       </aside>
 
       <main className="main">
+        {error ? <ErrorBanner error={error} /> : null}
         <Outlet />
       </main>
     </div>

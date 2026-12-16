@@ -61,7 +61,7 @@ export default function App() {
             <Route
               path="checkin"
               element={
-                <ProtectedRoute roles={["volunteer"]}>
+                <ProtectedRoute roles={["volunteer"]} permission="checkin.perform">
                   <CheckInPage />
                 </ProtectedRoute>
               }

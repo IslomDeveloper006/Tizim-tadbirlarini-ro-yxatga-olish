@@ -43,6 +43,7 @@ export type EventItem = {
   ends_at: string;
   status: EventStatus;
   capacity: number;
+  organizer_id: number;
   organizer_name: string;
   participant_count: number;
   is_full: boolean;

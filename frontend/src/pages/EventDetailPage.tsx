@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
   ErrorBanner,
@@ -15,7 +15,7 @@ import type { EventItem, Registration } from "../types";
 export function EventDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user, hasRole, can } = useAuth();
+  const { user, can } = useAuth();
   const [event, setEvent] = useState<EventItem | null>(null);
   const [registration, setRegistration] = useState<Registration | null>(null);
   const [loading, setLoading] = useState(true);
@@ -32,12 +32,16 @@ export function EventDetailPage() {
       const data = await api<EventItem>(`/api/events/${id}/`);
       setEvent(data);
       if (data.my_registration_id) {
-        const tickets = await api<{ results: Registration[] }>(
-          "/api/registrations/my/?page_size=100",
-        );
-        setRegistration(
-          tickets.results.find((item) => item.id === data.my_registration_id) ?? null,
-        );
+        try {
+          const reg = await api<Registration>(`/api/registrations/${data.my_registration_id}/`);
+          setRegistration(reg);
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            setRegistration(null);
+          } else {
+            throw err;
+          }
+        }
       } else {
         setRegistration(null);
       }
@@ -99,15 +103,22 @@ export function EventDetailPage() {
     );
   }
 
-  const isParticipant = hasRole("participant", "organizer", "admin", "volunteer");
+  const activeRegistration =
+    registration && (registration.status === "registered" || registration.status === "checked_in")
+      ? registration
+      : null;
+  const hasActiveRegistration =
+    activeRegistration !== null ||
+    event.my_registration_status === "registered" ||
+    event.my_registration_status === "checked_in";
+  const isOwnEvent = user?.id !== undefined && String(user.id) === String(event.organizer_id);
   const canRegister =
     event.status === "published" &&
     !event.is_full &&
-    !registration &&
     new Date(event.starts_at).getTime() > Date.now() &&
-    event.can_manage === false &&
-    can("registration.create") &&
-    isParticipant;
+    !hasActiveRegistration &&
+    !isOwnEvent &&
+    can("registration.create");
 
   return (
     <div className="page">
@@ -165,18 +176,18 @@ export function EventDetailPage() {
         </div>
 
         <aside className="event-side">
-          {registration ? (
+          {activeRegistration ? (
             <div className="ticket-preview">
               <p className="eyebrow">Sizning chiptangiz</p>
-              <StatusBadge status={registration.status} />
-              <h3>{registration.event_title}</h3>
+              <StatusBadge status={activeRegistration.status} />
+              <h3>{activeRegistration.event_title}</h3>
               <p className="muted">
-                {registration.status === "checked_in"
-                  ? `Check-in: ${formatDate(registration.checked_in_at)}`
+                {activeRegistration.status === "checked_in"
+                  ? `Check-in: ${formatDate(activeRegistration.checked_in_at)}`
                   : "Tadbir kirishida QR kodni ko‘rsating."}
               </p>
-              {revealed || registration.status === "checked_in" ? (
-                <TicketQr token={registration.ticket_token} />
+              {revealed || activeRegistration.status === "checked_in" ? (
+                <TicketQr token={activeRegistration.ticket_token} />
               ) : (
                 <button
                   type="button"
@@ -190,7 +201,7 @@ export function EventDetailPage() {
                 <Link to="/tickets" className="btn btn-ghost btn-sm">
                   Chiptalarim
                 </Link>
-                {registration.status === "registered" ? (
+                {activeRegistration.status === "registered" ? (
                   <button
                     type="button"
                     className="btn btn-danger btn-sm"
@@ -241,7 +252,7 @@ export function EventDetailPage() {
               >
                 {busy ? "Ro‘yxatdan o‘tilmoqda…" : "Ro‘yxatdan o‘tish"}
               </button>
-              {event.can_manage ? (
+              {isOwnEvent ? (
                 <Notice tone="info">
                   O‘z tadbiringizga ishtirokchi sifatida yozila olmaysiz.
                 </Notice>

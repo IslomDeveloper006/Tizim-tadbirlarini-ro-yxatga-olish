@@ -7,7 +7,7 @@ from .models import Event, EventStatus, Registration
 
 
 class EventSerializer(serializers.ModelSerializer):
-    organizer_id = serializers.UUIDField(source="organizer.id", read_only=True)
+    organizer_id = serializers.IntegerField(source="organizer.id", read_only=True)
     organizer_name = serializers.CharField(source="organizer.full_name", read_only=True)
     participant_count = serializers.SerializerMethodField()
     is_full = serializers.SerializerMethodField()

@@ -11,35 +11,79 @@ import {
 } from "../components/ui";
 import type { EventItem, Paginated } from "../types";
 
+const PAGE_SIZE = 100;
+
 export function EventsPage() {
   const { hasRole, user } = useAuth();
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [scope, setScope] = useState<"all" | "mine">("all");
   const [status, setStatus] = useState("all");
   const [query, setQuery] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (active?: { current: boolean }) => {
+    const isActive = () => !active || active.current;
     setLoading(true);
     setError(null);
     try {
-      const path =
-        scope === "mine"
-          ? "/api/events/mine/?page_size=100"
-          : "/api/events/?page_size=100";
-      const data = await api<Paginated<EventItem>>(path);
+      const base = scope === "mine" ? "/api/events/mine/" : "/api/events/";
+      const data = await api<Paginated<EventItem>>(`${base}?page=1&page_size=${PAGE_SIZE}`);
+      if (!isActive()) return;
       setEvents(data.results);
+      setTotalCount(data.count);
+      setHasMore(Boolean(data.next));
     } catch (err) {
-      setError(err);
+      if (isActive()) setError(err);
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, [scope]);
 
   useEffect(() => {
-    void load();
+    const active = { current: true };
+    setHasMore(false);
+    setLoadingMore(false);
+    void load(active);
+    return () => {
+      active.current = false;
+    };
   }, [load]);
+
+  async function loadMore() {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const base = scope === "mine" ? "/api/events/mine/" : "/api/events/";
+      let nextPage = Math.floor(events.length / PAGE_SIZE) + 1;
+      const collected = [...events];
+      // Load remaining pages sequentially; server caps page_size at 100.
+      let next: string | null = "next";
+      // We already loaded page 1; start from page 2 based on current results.
+      nextPage = Math.max(2, nextPage);
+      while (next) {
+        const data: Paginated<EventItem> = await api<Paginated<EventItem>>(`${base}?page=${nextPage}&page_size=${PAGE_SIZE}`);
+        const existing = new Set(collected.map((e) => e.id));
+        for (const item of data.results) {
+          if (!existing.has(item.id)) collected.push(item);
+        }
+        setEvents([...collected]);
+        setTotalCount(data.count);
+        next = data.next;
+        nextPage += 1;
+        if (!data.next || data.results.length === 0) break;
+      }
+      setHasMore(false);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -56,12 +100,14 @@ export function EventsPage() {
 
   const counts = useMemo(
     () => ({
-      all: events.length,
+      all: totalCount || events.length,
       published: events.filter((event) => event.status === "published").length,
       draft: events.filter((event) => event.status === "draft").length,
     }),
-    [events],
+    [events, totalCount],
   );
+
+  const partial = hasMore && totalCount > events.length;
 
   return (
     <div className="page">
@@ -71,10 +117,10 @@ export function EventsPage() {
           <h1>Tadbirlar</h1>
           <p className="muted">
             {user?.roles.some((role) => role.code === "admin")
-              ? "Administrator barcha tadbirlarni ko‘radi."
+              ? "Administrator barcha tadbirlarni ko'radi."
               : user?.roles.some((role) => role.code === "organizer")
-                ? "E’lon qilingan tadbirlar va o‘zingizning qoralamalaringiz."
-                : "Faqat e’lon qilingan tadbirlar ko‘rinadi."}
+                ? "E'lon qilingan tadbirlar va o'zingizning qoralamalaringiz."
+                : "Faqat e'lon qilingan tadbirlar ko'rinadi."}
           </p>
         </div>
         <div className="head-actions">
@@ -86,7 +132,7 @@ export function EventsPage() {
         </div>
       </header>
 
-      {error ? <ErrorBanner error={error} onRetry={load} /> : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void load()} /> : null}
 
       <div className="toolbar">
         <div className="segmented">
@@ -109,7 +155,7 @@ export function EventsPage() {
         </div>
         <input
           className="search-input"
-          placeholder="Tadbir, joy yoki tashkilotchi…"
+          placeholder="Tadbir, joy yoki tashkilotchi..."
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -118,8 +164,8 @@ export function EventsPage() {
       <div className="filter-row">
         {[
           ["all", `Barchasi (${counts.all})`],
-          ["published", `E’lon qilingan (${counts.published})`],
-          ["draft", `Qoralama (${counts.draft})`],
+          ["published", `E'lon qilingan (${counts.published}${partial ? "+" : ""})`],
+          ["draft", `Qoralama (${counts.draft}${partial ? "+" : ""})`],
         ].map(([value, label]) => (
           <button
             key={value}
@@ -132,16 +178,31 @@ export function EventsPage() {
         ))}
       </div>
 
+      {partial ? (
+        <div className="alert alert-info">
+          <div className="alert-body">
+            <strong>Qisman yuklangan</strong>
+            <p>
+              Serverda {totalCount} ta tadbir bor, hozir {events.length} tasi ko'rsatilmoqda.
+              Filtrlar yuklangan yozuvlar bo'yicha ishlaydi.
+            </p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadMore()} disabled={loadingMore}>
+            {loadingMore ? "Yuklanmoqda..." : "Hammasini yuklash"}
+          </button>
+        </div>
+      ) : null}
+
       {loading ? (
         <PageLoader />
       ) : filtered.length === 0 ? (
         <EmptyState
-          icon="◷"
+          icon="[]"
           title="Tadbir topilmadi"
           description={
             query || status !== "all"
-              ? "Filtrlarni o‘zgartirib qayta urinib ko‘ring."
-              : "Hozircha mavjud tadbir yo‘q."
+              ? "Filtrlarni o'zgartirib qayta urinib ko'ring."
+              : "Hozircha mavjud tadbir yo'q."
           }
           action={
             hasRole("organizer", "admin") ? (
@@ -170,7 +231,7 @@ export function EventsPage() {
                   <StatusBadge status={event.status} />
                 </div>
                 <h2>{event.title}</h2>
-                <p className="event-venue">◉ {event.venue}</p>
+                <p className="event-venue">?? {event.venue}</p>
                 <p className="event-desc">
                   {event.description || "Tavsif kiritilmagan."}
                 </p>
@@ -195,9 +256,9 @@ export function EventsPage() {
                   {event.my_registration_status ? (
                     <StatusBadge status={event.my_registration_status} />
                   ) : event.is_full ? (
-                    <span className="badge badge-cancelled">To‘lgan</span>
+                    <span className="badge badge-cancelled">To'lgan</span>
                   ) : event.status === "published" ? (
-                    <span className="badge badge-open">Ro‘yxat ochiq</span>
+                    <span className="badge badge-open">Ro'yxat ochiq</span>
                   ) : event.can_manage ? (
                     <span className="badge badge-draft">Boshqarish</span>
                   ) : null}

@@ -29,7 +29,8 @@ export function AdminUsersPage() {
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState<unknown>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (active?: { current: boolean }) => {
+    const isActive = () => !active || active.current;
     setLoading(true);
     setError(null);
     try {
@@ -42,17 +43,22 @@ export function AdminUsersPage() {
       const data = await api<Paginated<AdminUser>>(
         `/api/auth/admin/users/?${params.toString()}`,
       );
+      if (!isActive()) return;
       setRows(data.results);
       setCount(data.count);
     } catch (err) {
-      setError(err);
+      if (isActive()) setError(err);
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, [page, roleFilter, search]);
 
   useEffect(() => {
-    void load();
+    const active = { current: true };
+    void load(active);
+    return () => {
+      active.current = false;
+    };
   }, [load]);
 
   useEffect(() => {
@@ -65,19 +71,8 @@ export function AdminUsersPage() {
     })();
   }, []);
 
-  const roleCount = useMemo(
-    () =>
-      rows.reduce(
-        (acc, row) => {
-          row.role_codes.forEach((code) => {
-            acc[code] = (acc[code] ?? 0) + 1;
-          });
-          return acc;
-        },
-        {} as Record<string, number>,
-      ),
-    [rows],
-  );
+  // Rol sonlari faqat joriy sahifadagi yuklangan yozuvlar bo'yicha bo'lar edi;
+  // jami son serverdan kelmaydi, shuning uchun bu yerda ko'rsatilmaydi.
 
   function submitSearch(event: React.FormEvent) {
     event.preventDefault();
@@ -166,7 +161,6 @@ export function AdminUsersPage() {
           {roles.map((role) => (
             <option key={role.code} value={role.code}>
               {role.name}
-              {roleCount[role.code] ? ` (${roleCount[role.code]})` : ""}
             </option>
           ))}
         </select>

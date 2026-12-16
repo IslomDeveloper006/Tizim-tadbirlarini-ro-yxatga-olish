@@ -4,11 +4,21 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { API_BASE, ApiError, api, ensureCsrf, setCsrfToken } from "../api/client";
+import { useNavigate } from "react-router-dom";
+import {
+  ApiError,
+  api,
+  ensureCsrf,
+  setCsrfToken,
+  setUnauthorizedHandler,
+} from "../api/client";
 import type { User } from "../types";
+
+export const OAUTH_FROM_STORAGE_KEY = "eventpass_oauth_from";
 
 type LoginResult = {
   twofa_required: boolean;
@@ -16,9 +26,16 @@ type LoginResult = {
   message?: string;
 };
 
+export type LogoutResult = {
+  ok: boolean;
+  revoked?: number;
+};
+
 type AuthContextValue = {
   user: User | null;
   loading: boolean;
+  bootstrapError: ApiError | null;
+  retryBootstrap: () => Promise<void>;
   login: (email: string, password: string) => Promise<LoginResult>;
   verifyTwoFactor: (code: string, method: "totp" | "backup") => Promise<void>;
   register: (input: {
@@ -27,39 +44,106 @@ type AuthContextValue = {
     password: string;
     password_confirm: string;
   }) => Promise<void>;
-  logout: () => Promise<void>;
-  logoutAll: () => Promise<number>;
+  logout: () => Promise<LogoutResult>;
+  logoutAll: () => Promise<LogoutResult>;
   refreshUser: () => Promise<User | null>;
-  startGoogle: () => Promise<void>;
+  startGoogle: (from?: string) => Promise<void>;
   hasRole: (...codes: string[]) => boolean;
   can: (permission: string) => boolean;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+function isAuthFailure(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+}
+
+function asApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error;
+  if (error instanceof Error) {
+    return new ApiError(0, { detail: error.message });
+  }
+  return new ApiError(0, { detail: "Sessiya tekshirib bo‘lmadi." });
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate();
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootstrapError, setBootstrapError] = useState<ApiError | null>(null);
+  const unauthorizedRedirected = useRef(false);
+
+  const clearSession = useCallback(() => {
+    setUser(null);
+    setCsrfToken(null);
+  }, []);
+
+  const clearSessionAndRefreshCsrf = useCallback(async () => {
+    clearSession();
+    await ensureCsrf(true).catch(() => null);
+  }, [clearSession]);
+
+  const applyUser = useCallback((nextUser: User) => {
+    unauthorizedRedirected.current = false;
+    setBootstrapError(null);
+    setUser(nextUser);
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    setLoading(true);
+    setBootstrapError(null);
+    try {
+      const me = await api<User>("/api/auth/me/");
+      applyUser(me);
+    } catch (error) {
+      if (isAuthFailure(error)) {
+        clearSession();
+      } else {
+        // Network errors and 5xx are not "logged out": keep local session state
+        // and expose a retryable bootstrap error instead.
+        setBootstrapError(asApiError(error));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [applyUser, clearSession]);
+
+  const retryBootstrap = useCallback(async () => {
+    await bootstrap();
+  }, [bootstrap]);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (unauthorizedRedirected.current) return;
+      unauthorizedRedirected.current = true;
+      clearSession();
+
+      if (window.location.pathname === "/login") return;
+      const from = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+      navigate("/login", { replace: true, state: { from } });
+    });
+    return () => setUnauthorizedHandler(null);
+  }, [clearSession, navigate]);
 
   const refreshUser = useCallback(async (): Promise<User | null> => {
     try {
       const me = await api<User>("/api/auth/me/");
-      setUser(me);
+      applyUser(me);
       return me;
     } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        setUser(null);
+      if (isAuthFailure(error)) {
+        clearSession();
+        return null;
       }
-      return null;
+      // Transient errors must stay visible to callers such as the OAuth
+      // callback, which distinguishes them from a missing session.
+      throw error;
     }
-  }, []);
-
-  useEffect(() => {
-    void (async () => {
-      await refreshUser();
-      setLoading(false);
-    })();
-  }, [refreshUser]);
+  }, [applyUser, clearSession]);
 
   const login = useCallback(async (email: string, password: string) => {
     const data = await api<{
@@ -72,6 +156,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       body: { email, password },
     });
     if (data.csrfToken) setCsrfToken(data.csrfToken);
+    unauthorizedRedirected.current = false;
+    setBootstrapError(null);
     if (data.twofa_required) {
       setUser(null);
       return { twofa_required: true, message: data.message };
@@ -87,9 +173,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         { method: "POST", body: { code, method } },
       );
       if (data.csrfToken) setCsrfToken(data.csrfToken);
-      setUser(data.user);
+      applyUser(data.user);
     },
-    [],
+    [applyUser],
   );
 
   const register = useCallback(
@@ -104,30 +190,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(async (): Promise<LogoutResult> => {
     try {
       await api("/api/auth/logout/", { method: "POST" });
-    } finally {
-      setUser(null);
-      setCsrfToken(null);
-      await ensureCsrf(true).catch(() => null);
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      // An already-expired session is still a successful local logout.
     }
-  }, []);
+    await clearSessionAndRefreshCsrf();
+    return { ok: true };
+  }, [clearSessionAndRefreshCsrf]);
 
-  const logoutAll = useCallback(async () => {
+  const logoutAll = useCallback(async (): Promise<LogoutResult> => {
+    let revoked: number | undefined;
     try {
       const data = await api<{ revoked: number }>("/api/auth/logout-all/", {
         method: "POST",
       });
-      return data.revoked;
-    } finally {
-      setUser(null);
-      setCsrfToken(null);
-      await ensureCsrf(true).catch(() => null);
+      revoked = data.revoked;
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) throw error;
+      // Any other failure keeps the user logged in for the caller to report.
     }
-  }, []);
+    await clearSessionAndRefreshCsrf();
+    return { ok: true, revoked };
+  }, [clearSessionAndRefreshCsrf]);
 
-  const startGoogle = useCallback(async () => {
+  const startGoogle = useCallback(async (from?: string) => {
+    if (from) {
+      sessionStorage.setItem(OAUTH_FROM_STORAGE_KEY, from);
+    } else {
+      sessionStorage.removeItem(OAUTH_FROM_STORAGE_KEY);
+    }
     const data = await api<{ authorization_url: string }>(
       "/api/auth/google/start/",
       { method: "POST" },
@@ -152,6 +246,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       loading,
+      bootstrapError,
+      retryBootstrap,
       login,
       verifyTwoFactor,
       register,
@@ -165,6 +261,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [
       user,
       loading,
+      bootstrapError,
+      retryBootstrap,
       login,
       verifyTwoFactor,
       register,

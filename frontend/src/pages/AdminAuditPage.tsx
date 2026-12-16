@@ -27,7 +27,8 @@ export function AdminAuditPage() {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [expanded, setExpanded] = useState<number | null>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (active?: { current: boolean }) => {
+    const isActive = () => !active || active.current;
     setLoading(true);
     setError(null);
     try {
@@ -40,17 +41,22 @@ export function AdminAuditPage() {
       const data = await api<Paginated<AuditLogEntry>>(
         `/api/audit/logs/?${params.toString()}`,
       );
+      if (!isActive()) return;
       setRows(data.results);
       setCount(data.count);
     } catch (err) {
-      setError(err);
+      if (isActive()) setError(err);
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, [actionFilter, outcome, page]);
 
   useEffect(() => {
-    void load();
+    const active = { current: true };
+    void load(active);
+    return () => {
+      active.current = false;
+    };
   }, [load]);
 
   async function verifyChain() {

@@ -92,22 +92,28 @@ export function EmptyState({
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "Qoralama",
-  published: "E’lon qilingan",
+  published: "E'lon qilingan",
   cancelled: "Bekor qilingan",
   completed: "Tugagan",
-  registered: "Ro‘yxatdan o‘tgan",
+  registered: "Ro'yxatdan o'tgan",
   checked_in: "Check-in qilingan",
   success: "Muvaffaqiyatli",
   failure: "Muvaffaqiyatsiz",
   denied: "Rad etilgan",
+  active: "Faol",
+  inactive: "Nofaol",
+  blocked: "Bloklangan",
 };
 
-export function StatusBadge({ status }: { status: string }) {
-  return (
-    <span className={`badge badge-${status}`}>
-      {STATUS_LABELS[status] ?? status}
-    </span>
-  );
+export function StatusBadge({
+  status,
+  statusDisplay,
+}: {
+  status: string;
+  statusDisplay?: string | null;
+}) {
+  const label = statusDisplay?.trim() || (STATUS_LABELS[status] ?? status);
+  return <span className={`badge badge-${status}`}>{label}</span>;
 }
 
 export function formatDate(value: string | null | undefined): string {

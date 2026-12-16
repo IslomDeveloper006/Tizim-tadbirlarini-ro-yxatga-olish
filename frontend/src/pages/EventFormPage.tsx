@@ -200,8 +200,8 @@ export function EventFormPage() {
             >
               <option value="draft">Qoralama — faqat sizga ko‘rinadi</option>
               <option value="published">E’lon qilingan — ro‘yxat ochiq</option>
-              <option value="cancelled">Bekor qilingan</option>
-              <option value="completed">Tugagan</option>
+              {editing ? <option value="cancelled">Bekor qilingan</option> : null}
+              {editing ? <option value="completed">Tugagan</option> : null}
             </select>
           </label>
         </div>

@@ -17,9 +17,11 @@ import type {
 } from "../types";
 
 export function DashboardPage() {
-  const { user, hasRole } = useAuth();
+  const { user, hasRole, can } = useAuth();
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [eventsTotal, setEventsTotal] = useState(0);
   const [tickets, setTickets] = useState<Registration[]>([]);
+  const [ticketsTotal, setTicketsTotal] = useState(0);
   const [stats, setStats] = useState<AdminStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -44,7 +46,9 @@ export function DashboardPage() {
         ];
         if (cancelled) return;
         setEvents(eventsData.results);
+        setEventsTotal(eventsData.count);
         setTickets(ticketsData.results);
+        setTicketsTotal(ticketsData.count);
         if (statsData) setStats(statsData);
       } catch (err) {
         if (!cancelled) setError(err);
@@ -71,6 +75,14 @@ export function DashboardPage() {
   );
 
   const activeTickets = tickets.filter((ticket) => ticket.status !== "cancelled");
+  const activeTicketsTotal =
+    ticketsTotal > tickets.length
+      ? ticketsTotal - (tickets.length - activeTickets.length)
+      : activeTickets.length;
+  const checkedInShown = activeTickets.filter((ticket) => ticket.status === "checked_in").length;
+  const showEventsApprox = eventsTotal > events.length;
+  const showTicketsApprox = ticketsTotal > tickets.length;
+  const canCheckIn = hasRole("volunteer") && can("checkin.perform");
 
   if (loading) return <PageLoader />;
 
@@ -104,15 +116,19 @@ export function DashboardPage() {
       <section className="stat-grid">
         <article className="stat-card">
           <span className="stat-label">Mavjud tadbirlar</span>
-          <strong>{events.length}</strong>
-          <small>{upcoming.length} ta yaqinlashayotgan</small>
+          <strong>{eventsTotal}</strong>
+          <small>
+            {upcoming.length} ta yaqinlashayotgan
+            {showEventsApprox ? " (ro‘yxatda birinchi 100 tasi ko‘rsatilgan)" : ""}
+          </small>
         </article>
         <article className="stat-card">
           <span className="stat-label">Faol chiptalar</span>
-          <strong>{activeTickets.length}</strong>
+          <strong>{activeTicketsTotal}</strong>
           <small>
-            {activeTickets.filter((ticket) => ticket.status === "checked_in").length} ta
-            check-in qilingan
+            {showTicketsApprox
+              ? `Ko‘rsatilganidan ${checkedInShown} ta check-in qilingan`
+              : `${checkedInShown} ta check-in qilingan`}
           </small>
         </article>
         {stats ? (
@@ -149,7 +165,10 @@ export function DashboardPage() {
           <div className="panel-head">
             <div>
               <h2>Yaqinlashayotgan tadbirlar</h2>
-              <p className="muted">Ro‘yxatdan o‘tish uchun ochiq tadbirlar.</p>
+              <p className="muted">
+                Ro‘yxatdan o‘tish uchun ochiq tadbirlar
+                {showEventsApprox ? " (birinchi 100 ta ichidan)." : "."}
+              </p>
             </div>
             <Link to="/events" className="text-link">
               Barchasi →
@@ -213,7 +232,7 @@ export function DashboardPage() {
               <strong>Chiptalarim</strong>
               <small>QR chiptani ko‘rish va bekor qilish</small>
             </Link>
-            {hasRole("volunteer", "admin") ? (
+            {canCheckIn ? (
               <Link to="/checkin" className="quick-card">
                 <span className="quick-icon">⌗</span>
                 <strong>Check-in</strong>

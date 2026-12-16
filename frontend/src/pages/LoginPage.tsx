@@ -39,7 +39,7 @@ export function LoginPage() {
     setGoogleBusy(true);
     setError(null);
     try {
-      await startGoogle();
+      await startGoogle(from);
     } catch (err) {
       setError(err);
       setGoogleBusy(false);

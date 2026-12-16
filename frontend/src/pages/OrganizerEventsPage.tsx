@@ -10,32 +10,73 @@ import {
 } from "../components/ui";
 import type { EventItem, Paginated } from "../types";
 
+const PAGE_SIZE = 100;
+
 export function OrganizerEventsPage() {
   const [events, setEvents] = useState<EventItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (active?: { current: boolean }) => {
+    const isActive = () => !active || active.current;
     setLoading(true);
     setError(null);
     try {
-      const data = await api<Paginated<EventItem>>("/api/events/mine/?page_size=100");
+      const data = await api<Paginated<EventItem>>(`/api/events/mine/?page=1&page_size=${PAGE_SIZE}`);
+      if (!isActive()) return;
       setEvents(data.results);
+      setTotalCount(data.count);
+      setHasMore(Boolean(data.next));
     } catch (err) {
-      setError(err);
+      if (isActive()) setError(err);
     } finally {
-      setLoading(false);
+      if (isActive()) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void load();
+    const active = { current: true };
+    void load(active);
+    return () => {
+      active.current = false;
+    };
   }, [load]);
+
+  async function loadMore() {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      let nextPage = Math.max(2, Math.floor(events.length / PAGE_SIZE) + 1);
+      const collected = [...events];
+      let next: string | null = "next";
+      while (next) {
+        const data: Paginated<EventItem> = await api<Paginated<EventItem>>(`/api/events/mine/?page=${nextPage}&page_size=${PAGE_SIZE}`);
+        const existing = new Set(collected.map((e) => e.id));
+        for (const item of data.results) {
+          if (!existing.has(item.id)) collected.push(item);
+        }
+        setEvents([...collected]);
+        setTotalCount(data.count);
+        next = data.next;
+        nextPage += 1;
+        if (!data.next || data.results.length === 0) break;
+      }
+      setHasMore(false);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function remove(event: EventItem) {
     if (
       !window.confirm(
-        `"${event.title}" tadbirini o‘chirasizmi? Bu amalni qaytarib bo‘lmaydi.`,
+        `"${event.title}" tadbirini o'chirasizmi? Bu amalni qaytarib bo'lmaydi.`,
       )
     ) {
       return;
@@ -49,6 +90,8 @@ export function OrganizerEventsPage() {
   }
 
   if (loading) return <PageLoader />;
+
+  const partial = hasMore && totalCount > events.length;
 
   return (
     <div className="page">
@@ -66,12 +109,24 @@ export function OrganizerEventsPage() {
         </Link>
       </header>
 
-      {error ? <ErrorBanner error={error} onRetry={load} /> : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void load()} /> : null}
+
+      {partial ? (
+        <div className="alert alert-info">
+          <div className="alert-body">
+            <strong>Qisman yuklangan</strong>
+            <p>Serverda {totalCount} ta tadbir bor, hozir {events.length} tasi ko'rsatilmoqda.</p>
+          </div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => void loadMore()} disabled={loadingMore}>
+            {loadingMore ? "Yuklanmoqda..." : "Hammasini yuklash"}
+          </button>
+        </div>
+      ) : null}
 
       {events.length === 0 ? (
         <EmptyState
-          icon="◈"
-          title="Hali tadbiringiz yo‘q"
+          icon="??"
+          title="Hali tadbiringiz yo'q"
           description="Birinchi tadbirni yarating va ishtirokchilarni qabul qilishni boshlang."
           action={
             <Link to="/organizer/events/new" className="btn btn-primary">
@@ -142,7 +197,7 @@ export function OrganizerEventsPage() {
                         className="btn btn-danger btn-sm"
                         onClick={() => remove(event)}
                       >
-                        O‘chirish
+                        O'chirish
                       </button>
                     </div>
                   </td>
@@ -150,6 +205,9 @@ export function OrganizerEventsPage() {
               ))}
             </tbody>
           </table>
+          <p className="pagination-single">
+            Ko'rsatilmoqda: <strong>{events.length}</strong> / jami <strong>{totalCount}</strong>
+          </p>
         </div>
       )}
     </div>

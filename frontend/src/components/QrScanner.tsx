@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 
+type BarcodeDetectorResult = { rawValue?: string };
+type BarcodeDetectorInstance = {
+  detect: (source: HTMLVideoElement) => Promise<BarcodeDetectorResult[]>;
+};
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorInstance;
+
+function getBarcodeDetector(): BarcodeDetectorConstructor | undefined {
+  return (window as unknown as { BarcodeDetector?: BarcodeDetectorConstructor }).BarcodeDetector;
+}
+
 export function QrScanner({
   onDetected,
   paused = false,
@@ -14,6 +24,8 @@ export function QrScanner({
   const lastValue = useRef<{ value: string; at: number } | null>(null);
   const callbackRef = useRef(onDetected);
   const pausedRef = useRef(paused);
+  const mountedRef = useRef(true);
+  const startingRef = useRef(false);
   const [supported, setSupported] = useState(false);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -27,31 +39,45 @@ export function QrScanner({
   }, [paused]);
 
   useEffect(() => {
-    setSupported(typeof window !== "undefined" && "BarcodeDetector" in window);
+    setSupported(typeof window !== "undefined" && Boolean(getBarcodeDetector()));
   }, []);
+
+  function stopStream(stream: MediaStream | null) {
+    stream?.getTracks().forEach((track) => track.stop());
+  }
 
   function stop() {
     if (scanTimer.current !== null) {
       window.clearTimeout(scanTimer.current);
       scanTimer.current = null;
     }
-    streamRef.current?.getTracks().forEach((track) => track.stop());
+    stopStream(streamRef.current);
     streamRef.current = null;
     detectorRef.current = null;
     if (videoRef.current) videoRef.current.srcObject = null;
-    setRunning(false);
+    if (mountedRef.current) setRunning(false);
   }
 
-  useEffect(() => stop, []);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      startingRef.current = false;
+      stop();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   function schedule() {
+    if (!mountedRef.current || !streamRef.current) return;
     scanTimer.current = window.setTimeout(scan, 500);
   }
 
   async function scan() {
     const video = videoRef.current;
     const detector = detectorRef.current;
-    if (!video || !detector || !streamRef.current) return;
+    const activeStream = streamRef.current;
+    if (!mountedRef.current || !video || !detector || !activeStream) return;
     if (!pausedRef.current && video.readyState >= 2) {
       try {
         const results = await detector.detect(video);
@@ -74,35 +100,72 @@ export function QrScanner({
         // A transient decode error must not stop the scanner loop.
       }
     }
-    if (streamRef.current) schedule();
+    if (mountedRef.current && streamRef.current === activeStream) schedule();
   }
 
   async function start() {
-    setError(null);
+    if (startingRef.current || running) return;
+    startingRef.current = true;
+    if (mountedRef.current) setError(null);
     if (!supported) {
-      setError("Brauzeringiz BarcodeDetector API’ni qo‘llamaydi. Kodni qo‘lda kiriting.");
+      if (mountedRef.current) {
+        setError("Brauzeringiz BarcodeDetector API'ni qo'llamaydi. Kodni qo'lda kiriting.");
+      }
+      startingRef.current = false;
       return;
     }
+    let stream: MediaStream | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
+      stream = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false,
       });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
+      // If unmounted or another start already won, do not leak this stream.
+      if (!mountedRef.current || streamRef.current) {
+        stopStream(stream);
+        return;
       }
-      detectorRef.current = new window.BarcodeDetector!({ formats: ["qr_code"] });
-      setRunning(true);
-      schedule();
+      streamRef.current = stream;
+      const video = videoRef.current;
+      if (video) {
+        video.srcObject = stream;
+        await video.play();
+      }
+      if (!mountedRef.current || streamRef.current !== stream) {
+        stopStream(stream);
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+          if (videoRef.current) videoRef.current.srcObject = null;
+        }
+        return;
+      }
+      const Detector = getBarcodeDetector();
+      if (!Detector) {
+        throw new Error("BarcodeDetector unavailable");
+      }
+      detectorRef.current = new Detector({ formats: ["qr_code"] });
+      if (mountedRef.current) {
+        setRunning(true);
+        schedule();
+      } else {
+        stop();
+      }
     } catch (err) {
-      stop();
-      setError(
-        err instanceof Error && err.name === "NotAllowedError"
-          ? "Kamera ruxsati berilmadi."
-          : "Kamerani ishga tushirib bo‘lmadi.",
-      );
+      stopStream(stream);
+      if (streamRef.current === stream) {
+        streamRef.current = null;
+        if (videoRef.current) videoRef.current.srcObject = null;
+      }
+      if (mountedRef.current) {
+        setRunning(false);
+        setError(
+          err instanceof Error && err.name === "NotAllowedError"
+            ? "Kamera ruxsati berilmadi."
+            : "Kamerani ishga tushirib bo'lmadi.",
+        );
+      }
+    } finally {
+      startingRef.current = false;
     }
   }
 
@@ -112,7 +175,7 @@ export function QrScanner({
         <video ref={videoRef} muted playsInline />
         {!running ? (
           <div className="scanner-overlay">
-            <span className="scanner-icon">⌗</span>
+            <span className="scanner-icon">[ ]</span>
             <p>QR kodni kameraga tuting</p>
             <small>Kamera faqat skanerlash vaqtida ishlaydi.</small>
           </div>
@@ -124,19 +187,19 @@ export function QrScanner({
       <div className="scanner-actions">
         {running ? (
           <button type="button" className="btn btn-danger" onClick={stop}>
-            Kamerani to‘xtatish
+            Kamerani to'xtatish
           </button>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={start}>
+          <button type="button" className="btn btn-primary" onClick={start} disabled={startingRef.current}>
             Kamerani yoqish
           </button>
         )}
         <span className="muted small">
           {supported
             ? running
-              ? "Skaner faol — kod avtomatik o‘qiladi."
-              : "Chrome/Edge kamera skanerini qo‘llaydi."
-            : "Qo‘lda token kiritishdan foydalaning."}
+              ? "Skaner faol ? kod avtomatik o'qiladi."
+              : "Chrome/Edge kamera skanerini qo'llaydi."
+            : "Qo'lda token kiritishdan foydalaning."}
         </span>
       </div>
     </div>

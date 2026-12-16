@@ -3,6 +3,11 @@ import type { ApiErrorBody } from "../types";
 export const API_BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/$/, "");
 
 let csrfToken: string | null = null;
+let csrfInFlight: Promise<string> | null = null;
+let csrfFetchId = 0;
+
+type UnauthorizedHandler = (requestPath: string) => void;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
 
 export class ApiError extends Error {
   status: number;
@@ -29,10 +34,16 @@ function readCookie(name: string): string | null {
 
 export function setCsrfToken(token: string | null): void {
   csrfToken = token;
+  // A manually supplied token invalidates any fetch still in flight.
+  csrfFetchId += 1;
+  csrfInFlight = null;
 }
 
-export async function ensureCsrf(force = false): Promise<string> {
-  if (csrfToken && !force) return csrfToken;
+export function setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+async function fetchCsrfToken(): Promise<string> {
   const response = await fetch(`${API_BASE}/api/auth/csrf/`, {
     credentials: "include",
     headers: { Accept: "application/json" },
@@ -40,38 +51,88 @@ export async function ensureCsrf(force = false): Promise<string> {
   if (!response.ok) {
     throw new ApiError(response.status, { detail: "CSRF token olinmadi." });
   }
-  const data = (await response.json()) as { csrfToken?: string };
-  csrfToken = data.csrfToken ?? readCookie("eventpass_csrftoken");
-  if (!csrfToken) {
+  const data = (await response.json().catch(() => null)) as {
+    csrfToken?: string;
+  } | null;
+  const token = data?.csrfToken ?? readCookie("eventpass_csrftoken");
+  if (!token) {
     throw new ApiError(500, { detail: "CSRF cookie topilmadi." });
   }
-  return csrfToken;
+  return token;
+}
+
+export async function ensureCsrf(force = false): Promise<string> {
+  if (csrfToken && !force) return csrfToken;
+  if (csrfInFlight) return csrfInFlight;
+
+  const fetchId = ++csrfFetchId;
+  const task = (async () => {
+    const token = await fetchCsrfToken();
+    if (csrfFetchId === fetchId) csrfToken = token;
+    return token;
+  })();
+  csrfInFlight = task;
+  try {
+    return await task;
+  } finally {
+    if (csrfInFlight === task) csrfInFlight = null;
+  }
 }
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS", "TRACE"]);
+
+// These endpoints are authentication entry points: a 401 means bad credentials
+// or an expired pending 2FA step, not an expired application session.
+// /api/auth/me/ is included because bootstrap and the OAuth callback handle
+// "not authenticated" locally.
+const UNAUTHORIZED_EXEMPT_PATHS = new Set([
+  "/api/auth/login",
+  "/api/auth/register",
+  "/api/auth/csrf",
+  "/api/auth/2fa/verify",
+  "/api/auth/password-reset/request",
+  "/api/auth/password-reset/confirm",
+  "/api/auth/google/start",
+  "/api/auth/google/callback",
+  "/api/auth/me",
+]);
+
+function normalizedPath(path: string): string {
+  const pathname = path.split("?")[0].split("#")[0];
+  return pathname.replace(/\/$/, "");
+}
+
+function isUnauthorizedExempt(path: string): boolean {
+  return UNAUTHORIZED_EXEMPT_PATHS.has(normalizedPath(path));
+}
+
+function isCsrfFailure(data: unknown): boolean {
+  if (!data || typeof data !== "object") return false;
+  const body = data as ApiErrorBody;
+  const detail = typeof body.detail === "string" ? body.detail : "";
+  const code = typeof body.code === "string" ? body.code : "";
+  // Django/DRF returns 403 with "CSRF Failed: ..." in detail and the generic
+  // "permission_denied" code, so ordinary permission denials must not match.
+  return /csrf/i.test(detail) || code === "csrf_failed" || code === "csrf";
+}
 
 type RequestOptions = Omit<RequestInit, "body"> & {
   body?: unknown;
   rawBody?: BodyInit;
 };
 
-export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const method = (options.method ?? "GET").toUpperCase();
-  const headers = new Headers(options.headers);
-  headers.set("Accept", "application/json");
+type Attempt = {
+  response: Response;
+  data: unknown;
+};
 
-  let body: BodyInit | undefined;
-  if (options.rawBody !== undefined) {
-    body = options.rawBody;
-  } else if (options.body !== undefined) {
-    headers.set("Content-Type", "application/json");
-    body = JSON.stringify(options.body);
-  }
-
-  if (!SAFE_METHODS.has(method)) {
-    headers.set("X-CSRFToken", await ensureCsrf());
-  }
-
+async function performRequest(
+  path: string,
+  options: RequestOptions,
+  method: string,
+  headers: Headers,
+  body: BodyInit | undefined,
+): Promise<Attempt> {
   let response: Response;
   try {
     response = await fetch(`${API_BASE}${path}`, {
@@ -88,18 +149,54 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   }
 
   if (response.status === 204) {
-    return undefined as T;
+    return { response, data: undefined };
   }
 
   const contentType = response.headers.get("content-type") ?? "";
   const data = contentType.includes("application/json")
     ? await response.json().catch(() => null)
     : null;
+  return { response, data };
+}
 
-  if (!response.ok) {
-    throw new ApiError(response.status, data as ApiErrorBody | null);
+function notifyUnauthorized(path: string, status: number): void {
+  if (status !== 401 || isUnauthorizedExempt(path) || !unauthorizedHandler) return;
+  unauthorizedHandler(path);
+}
+
+export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = (options.method ?? "GET").toUpperCase();
+  const headers = new Headers(options.headers);
+  headers.set("Accept", "application/json");
+
+  let body: BodyInit | undefined;
+  if (options.rawBody !== undefined) {
+    body = options.rawBody;
+  } else if (options.body !== undefined) {
+    headers.set("Content-Type", "application/json");
+    body = JSON.stringify(options.body);
   }
-  return data as T;
+
+  const safe = SAFE_METHODS.has(method);
+  if (!safe) {
+    headers.set("X-CSRFToken", await ensureCsrf());
+  }
+
+  let attempt = await performRequest(path, options, method, headers, body);
+
+  if (!safe && attempt.response.status === 403 && isCsrfFailure(attempt.data)) {
+    setCsrfToken(null);
+    const freshToken = await ensureCsrf(true);
+    headers.set("X-CSRFToken", freshToken);
+    attempt = await performRequest(path, options, method, headers, body);
+  }
+
+  notifyUnauthorized(path, attempt.response.status);
+
+  if (!attempt.response.ok) {
+    throw new ApiError(attempt.response.status, attempt.data as ApiErrorBody | null);
+  }
+  return attempt.data as T;
 }
 
 function describeError(status: number, body: ApiErrorBody | null): string {
@@ -124,5 +221,5 @@ function describeError(status: number, body: ApiErrorBody | null): string {
 }
 
 export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ApiError && (error.status === 401 || error.status === 403);
+  return error instanceof ApiError && error.status === 401;
 }

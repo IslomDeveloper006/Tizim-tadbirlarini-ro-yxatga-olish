@@ -34,6 +34,8 @@ export function SecurityPage() {
 
   const [disablePassword, setDisablePassword] = useState("");
   const [disableCode, setDisableCode] = useState("");
+  const [regenPassword, setRegenPassword] = useState("");
+  const [regenCode, setRegenCode] = useState("");
 
   const loadSessions = useCallback(async () => {
     const data = await api<SessionRecord[]>("/api/auth/sessions/");
@@ -80,6 +82,7 @@ export function SecurityPage() {
     setError(null);
     setNotice(null);
     setBackupCodes([]);
+    setSetupCode("");
     try {
       const data = await api<SetupState>("/api/auth/2fa/setup/", { method: "POST" });
       setSetup(data);
@@ -136,15 +139,19 @@ export function SecurityPage() {
     event.preventDefault();
     setTwoFaBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const data = await api<{ backup_codes: string[] }>(
         "/api/auth/2fa/backup-codes/",
         {
           method: "POST",
-          body: { password: disablePassword, code: disableCode.trim() },
+          // Backend regeneratsiya faqat joriy TOTP kodini qabul qiladi.
+          body: { password: regenPassword, code: regenCode.trim() },
         },
       );
       setBackupCodes(data.backup_codes);
+      setRegenPassword("");
+      setRegenCode("");
       setNotice("Yangi zaxira kodlar yaratildi. Eskilari bekor qilindi.");
     } catch (err) {
       setError(err);
@@ -165,8 +172,17 @@ export function SecurityPage() {
 
   async function handleLogoutAll() {
     if (!window.confirm("Barcha qurilmalardan chiqasizmi?")) return;
+    setError(null);
+    setNotice(null);
     try {
-      await logoutAll();
+      const result = await logoutAll();
+      if (!result.ok) {
+        setError("Barcha qurilmalardan chiqish bajarilmadi.");
+        return;
+      }
+      if (typeof result.revoked === "number") {
+        setNotice(`${result.revoked} ta sessiya bekor qilindi.`);
+      }
       navigate("/login", { replace: true });
     } catch (err) {
       setError(err);
@@ -287,43 +303,70 @@ export function SecurityPage() {
               )}
             </>
           ) : (
-            <form onSubmit={disableTwoFa} className="form-stack">
-              <p className="muted">
-                O‘chirish uchun parol va joriy TOTP/zaxira kodini kiriting.
-              </p>
-              <label className="field">
-                <span>Parol</span>
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={disablePassword}
-                  onChange={(event) => setDisablePassword(event.target.value)}
-                  required
-                />
-              </label>
-              <label className="field">
-                <span>TOTP yoki zaxira kod</span>
-                <input
-                  value={disableCode}
-                  onChange={(event) => setDisableCode(event.target.value)}
-                  placeholder="123456"
-                  required
-                />
-              </label>
-              <div className="form-actions-left">
+            <div className="stack-gap">
+              <form onSubmit={disableTwoFa} className="form-stack">
+                <p className="muted">
+                  O‘chirish uchun parol va joriy TOTP/zaxira kodini kiriting.
+                </p>
+                <label className="field">
+                  <span>Parol</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={disablePassword}
+                    onChange={(event) => setDisablePassword(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>TOTP yoki zaxira kod</span>
+                  <input
+                    value={disableCode}
+                    onChange={(event) => setDisableCode(event.target.value)}
+                    placeholder="123456"
+                    required
+                  />
+                </label>
                 <button type="submit" className="btn btn-danger" disabled={twoFaBusy}>
                   {twoFaBusy ? "Tekshirilmoqda…" : "2FA ni o‘chirish"}
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={regenerateBackupCodes}
-                  disabled={twoFaBusy}
-                >
-                  Zaxira kodlarni yangilash
+              </form>
+
+              <form onSubmit={regenerateBackupCodes} className="form-stack">
+                <p className="muted">
+                  Yangi zaxira kodlar uchun parol va{" "}
+                  <strong>joriy TOTP kod</strong>ni kiriting. Zaxira kod bu
+                  amalda qabul qilinmaydi.
+                </p>
+                <label className="field">
+                  <span>Parol</span>
+                  <input
+                    type="password"
+                    autoComplete="current-password"
+                    value={regenPassword}
+                    onChange={(event) => setRegenPassword(event.target.value)}
+                    required
+                  />
+                </label>
+                <label className="field">
+                  <span>Joriy TOTP kod</span>
+                  <input
+                    inputMode="numeric"
+                    maxLength={6}
+                    className="code-input"
+                    value={regenCode}
+                    onChange={(event) =>
+                      setRegenCode(event.target.value.replace(/\D/g, ""))
+                    }
+                    placeholder="123456"
+                    required
+                  />
+                </label>
+                <button type="submit" className="btn btn-ghost" disabled={twoFaBusy}>
+                  {twoFaBusy ? "Tekshirilmoqda…" : "Zaxira kodlarni yangilash"}
                 </button>
-              </div>
-            </form>
+              </form>
+            </div>
           )}
 
           {backupCodes.length > 0 ? (
