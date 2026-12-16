@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
+import { ApiError, api } from "../api/client";
 import { ErrorBanner } from "../components/ui";
 
 export function LoginPage() {
@@ -16,10 +17,14 @@ export function LoginPage() {
   const [busy, setBusy] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
 
+  const [notice, setNotice] = useState<string | null>(null);
+  const [resendBusy, setResendBusy] = useState(false);
+
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const result = await login(email.trim(), password);
       if (result.twofa_required) {
@@ -31,6 +36,23 @@ export function LoginPage() {
       setError(err);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendVerification() {
+    if (!email.trim()) return;
+    setResendBusy(true);
+    setNotice(null);
+    try {
+      const res = await api<{ detail: string }>("/api/auth/email/verify/resend/", {
+        method: "POST",
+        body: { email: email.trim().toLowerCase() },
+      });
+      setNotice(res.detail);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setResendBusy(false);
     }
   }
 
@@ -101,6 +123,22 @@ export function LoginPage() {
           </header>
 
           {error ? <ErrorBanner error={error} /> : null}
+          {notice ? (
+            <div className="alert alert-success">
+              <div className="alert-body">
+                <strong>Yuborildi</strong>
+                <p>{notice}</p>
+              </div>
+            </div>
+          ) : null}
+
+          {error instanceof ApiError && error.code === "email_not_verified" ? (
+            <div className="form-stack" style={{ marginBottom: 12 }}>
+              <button type="button" className="btn btn-ghost btn-block" onClick={resendVerification} disabled={resendBusy || !email.trim()}>
+                {resendBusy ? "Yuborilmoqda..." : "Tasdiqlash xatini qayta yuborish"}
+              </button>
+            </div>
+          ) : null}
 
           <form onSubmit={handleSubmit} className="form-stack">
             <label className="field">

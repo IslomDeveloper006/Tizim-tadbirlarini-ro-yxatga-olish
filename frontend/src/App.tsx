@@ -20,6 +20,7 @@ import { RegisterPage } from "./pages/RegisterPage";
 import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SecurityPage } from "./pages/SecurityPage";
 import { TwoFactorPage } from "./pages/TwoFactorPage";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 
 export default function App() {
   return (
@@ -43,6 +44,7 @@ export default function App() {
             }
           />
           <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
           <Route path="/two-factor" element={<TwoFactorPage />} />
           <Route path="/auth/callback" element={<AuthCallbackPage />} />
 

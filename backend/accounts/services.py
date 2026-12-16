@@ -14,6 +14,7 @@ from common.utils import sha256_hex
 
 from .models import (
     BackupCode,
+    EmailVerificationToken,
     LoginAttempt,
     PasswordResetToken,
     Role,
@@ -238,6 +239,30 @@ def find_password_reset(raw_token: str) -> PasswordResetToken | None:
         .filter(token_hash=hash_reset_token(raw_token))
         .first()
     )
+
+def create_email_verification(user: User, ip: str | None) -> tuple[EmailVerificationToken, str]:
+    EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).update(
+        used_at=timezone.now()
+    )
+    raw = secrets.token_urlsafe(32)
+    token = EmailVerificationToken.objects.create(
+        user=user,
+        token_hash=sha256_hex(raw),
+        requested_ip=ip,
+        expires_at=timezone.now()
+        + timedelta(minutes=settings.EMAIL_VERIFICATION_TOKEN_MINUTES),
+    )
+    return token, raw
+
+def find_email_verification(raw_token: str) -> EmailVerificationToken | None:
+    if not raw_token or len(raw_token) < 20:
+        return None
+    return (
+        EmailVerificationToken.objects.select_related("user")
+        .filter(token_hash=sha256_hex(raw_token))
+        .first()
+    )
+
 
 
 def _b64url(data: bytes) -> str:

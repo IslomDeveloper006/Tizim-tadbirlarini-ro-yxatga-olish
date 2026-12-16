@@ -19,6 +19,11 @@ export class ApiError extends Error {
     this.status = status;
     this.body = body;
   }
+
+  get code(): string | undefined {
+    const value = this.body?.code;
+    return typeof value === "string" ? value : undefined;
+  }
 }
 
 function readCookie(name: string): string | null {

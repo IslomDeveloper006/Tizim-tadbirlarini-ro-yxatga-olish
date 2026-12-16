@@ -21,10 +21,14 @@ class BaseApiTestCase(APITestCase):
         cls.role_admin = Role.objects.get(code="admin")
 
     def create_user(self, email: str, role_codes: list[str], **extra) -> User:
+        defaults = {
+            "email_verified_at": extra.pop("email_verified_at", timezone.now()),
+        }
         user = User.objects.create_user(
             email=email,
             password=PASSWORD,
             full_name=extra.pop("full_name", email.split("@")[0].title()),
+            **defaults,
             **extra,
         )
         user.roles.set(Role.objects.filter(code__in=role_codes))

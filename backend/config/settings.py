@@ -192,6 +192,9 @@ TWOFA_MAX_FAILURES = int(os.getenv("TWOFA_MAX_FAILURES", "5"))
 PASSWORD_RESET_TOKEN_MINUTES = int(
     os.getenv("PASSWORD_RESET_TOKEN_MINUTES", "15")
 )
+EMAIL_VERIFICATION_TOKEN_MINUTES = int(
+    os.getenv("EMAIL_VERIFICATION_TOKEN_MINUTES", "30")
+)
 
 # ---------------------------------------------------------------------------
 # Google OAuth 2.0 / OpenID Connect (A4-A7)

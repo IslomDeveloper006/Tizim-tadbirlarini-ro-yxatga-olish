@@ -36,12 +36,14 @@ from .google import (
     google_configured,
     handle_callback,
 )
-from .models import BackupCode, LoginAttempt, Role, TwoFactor, UserSession
+from .models import BackupCode, EmailVerificationToken, LoginAttempt, Role, TwoFactor, UserSession
 from .permissions import HasRBACPermission
 from .serializers import (
     AdminUserSerializer,
     BlockUserSerializer,
     DisableTwoFactorSerializer,
+    EmailVerifyConfirmSerializer,
+    EmailVerifyResendSerializer,
     LoginSerializer,
     PasswordResetConfirmSerializer,
     PasswordResetRequestSerializer,
@@ -59,9 +61,11 @@ from .services import (
     clear_pending_2fa,
     consume_backup_code,
     create_backup_codes,
+    create_email_verification,
     create_password_reset,
     ensure_role,
     establish_authenticated_session,
+    find_email_verification,
     find_password_reset,
     get_pending_user,
     lockout_remaining,
@@ -119,20 +123,101 @@ def csrf_token_view(request):
     return Response({"csrfToken": get_token(request)})
 
 
+def _send_verification_email(request, user: User) -> None:
+    token, raw = create_email_verification(user, client_ip(request))
+    verify_url = f"{settings.FRONTEND_URL}/verify-email?token={raw}"
+    send_mail(
+        "EventPass email tasdiqlash",
+        (
+            "Ro'yxatdan o'tishni yakunlash uchun emailingizni tasdiqlang. "
+            f"Havola {settings.EMAIL_VERIFICATION_TOKEN_MINUTES} daqiqa amal qiladi.\n\n"
+            f"{verify_url}\n\n"
+            "Agar bu so'rovni siz yubormagan bo'lsangiz, xatni e'tiborsiz qoldiring."
+        ),
+        settings.DEFAULT_FROM_EMAIL,
+        [user.email],
+        fail_silently=False,
+    )
+    log_event(
+        action="auth.email_verification.sent",
+        request=request,
+        actor=user,
+        target_type="user",
+        target_id=user.pk,
+        outcome=Outcome.SUCCESS,
+        metadata={"expires_minutes": settings.EMAIL_VERIFICATION_TOKEN_MINUTES},
+    )
+
+
 class RegisterView(APIView):
     permission_classes = [AllowAny]
-    @extend_schema(request=RegisterSerializer, responses={201: UserSerializer})
+
+    @extend_schema(request=RegisterSerializer)
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
-        with transaction.atomic():
-            user = User.objects.create_user(
-                email=data["email"],
-                password=data["password"],
-                full_name=data["full_name"].strip(),
+        ip = client_ip(request)
+
+        recent = LoginAttempt.objects.filter(
+            email__iexact=data["email"],
+            kind="password_reset",
+            outcome="email_verification_requested",
+            created_at__gte=timezone.now() - timedelta(hours=1),
+        ).count()
+        if recent >= 5:
+            return Response(
+                {"detail": "Juda ko'p urinish. Birozdan keyin qayta urinib ko'ring.", "code": "rate_limited"},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
-            ensure_role(user, ROLE_PARTICIPANT)
+
+        with transaction.atomic():
+            existing = serializer.context.get("existing_unverified")
+            if existing:
+                user = existing
+                user.full_name = data["full_name"].strip()
+                user.email = data["email"]
+                user.is_active = True
+                user.is_blocked = False
+                user.set_password(data["password"])
+                user.email_verified_at = None
+                user.save(update_fields=["full_name", "email", "is_active", "is_blocked", "password", "email_verified_at"])
+                ensure_role(user, ROLE_PARTICIPANT)
+            else:
+                user = User.objects.create_user(
+                    email=data["email"],
+                    password=data["password"],
+                    full_name=data["full_name"].strip(),
+                )
+                ensure_role(user, ROLE_PARTICIPANT)
+
+        record_login_attempt(
+            email=user.email,
+            ip=ip,
+            kind="password_reset",
+            outcome="email_verification_requested",
+            user=user,
+            user_agent=user_agent(request),
+        )
+        try:
+            _send_verification_email(request, user)
+        except Exception:
+            log_event(
+                action="auth.email_verification.send_failed",
+                request=request,
+                actor=user,
+                target_type="user",
+                target_id=user.pk,
+                outcome=Outcome.FAILURE,
+            )
+            return Response(
+                {
+                    "detail": "Tasdiqlash xatini yuborib bo'lmadi. Email manzilini tekshiring yoki keyinroq urinib ko'ring.",
+                    "code": "email_send_failed",
+                },
+                status=status.HTTP_503_SERVICE_UNAVAILABLE,
+            )
+
         log_event(
             action="auth.register",
             request=request,
@@ -140,8 +225,16 @@ class RegisterView(APIView):
             target_type="user",
             target_id=user.pk,
             outcome=Outcome.SUCCESS,
+            metadata={"email_verification": "required"},
         )
-        return Response(_user_payload(user), status=status.HTTP_201_CREATED)
+        return Response(
+            {
+                "detail": "Ro'yxatdan o'tish deyarli tugadi. Emailingizga tasdiqlash havolasi yuborildi.",
+                "verification_required": True,
+                "email": user.email,
+            },
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class LoginView(APIView):
@@ -200,6 +293,30 @@ class LoginView(APIView):
             )
             return Response(
                 {"detail": "Akkaunt faol emas.", "code": "account_blocked"},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        if not user.email_verified_at:
+            record_login_attempt(
+                email=email,
+                ip=ip,
+                kind="password",
+                outcome="email_unverified",
+                user=user,
+                user_agent=user_agent(request),
+            )
+            log_event(
+                action="auth.login.email_not_verified",
+                request=request,
+                actor=user,
+                outcome=Outcome.DENIED,
+            )
+            return Response(
+                {
+                    "detail": "Email tasdiqlanmagan. Emailingizga yuborilgan tasdiqlash havolasini oching yoki yangi havola so'rang.",
+                    "code": "email_not_verified",
+                    "email": user.email,
+                },
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -517,7 +634,11 @@ class PasswordResetConfirmView(APIView):
             )
         user.set_password(serializer.validated_data["new_password"])
         user.password_changed_at = timezone.now()
-        user.save(update_fields=["password", "password_changed_at"])
+        updates = ["password", "password_changed_at"]
+        if not user.email_verified_at:
+            user.email_verified_at = timezone.now()
+            updates.append("email_verified_at")
+        user.save(update_fields=updates)
         token.used_at = timezone.now()
         token.save(update_fields=["used_at"])
         revoke_all_sessions(user, "password_reset")
@@ -528,6 +649,87 @@ class PasswordResetConfirmView(APIView):
             outcome=Outcome.SUCCESS,
         )
         return Response({"detail": "Parol yangilandi. Qaytadan kiring."})
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class EmailVerificationConfirmView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(request=EmailVerifyConfirmSerializer)
+    def post(self, request):
+        serializer = EmailVerifyConfirmSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        token = find_email_verification(serializer.validated_data["token"])
+        if not token or not token.is_usable:
+            return Response(
+                {"detail": "Tasdiqlash havolasi yaroqsiz yoki muddati tugagan.", "code": "invalid_token"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = token.user
+        now = timezone.now()
+        if not user.email_verified_at:
+            user.email_verified_at = now
+            user.save(update_fields=["email_verified_at"])
+        token.used_at = now
+        token.save(update_fields=["used_at"])
+        EmailVerificationToken.objects.filter(user=user, used_at__isnull=True).exclude(pk=token.pk).update(used_at=now)
+        log_event(
+            action="auth.email_verified",
+            request=request,
+            actor=user,
+            target_type="user",
+            target_id=user.pk,
+            outcome=Outcome.SUCCESS,
+        )
+        return Response({"detail": "Email tasdiqlandi. Endi tizimga kirishingiz mumkin.", "verified": True})
+
+
+@method_decorator(ensure_csrf_cookie, name="dispatch")
+class EmailVerificationResendView(APIView):
+    permission_classes = [AllowAny]
+
+    @extend_schema(request=EmailVerifyResendSerializer)
+    def post(self, request):
+        serializer = EmailVerifyResendSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        email = serializer.validated_data["email"].strip().lower()
+        user = User.objects.filter(email__iexact=email).first()
+        # Generic response to avoid account enumeration.
+        generic = {
+            "detail": "Agar bu email tasdiqlanmagan bo'lsa, yangi tasdiqlash havolasi yuboriladi."
+        }
+        if not user or user.email_verified_at or user.is_blocked or not user.is_active:
+            return Response(generic, status=status.HTTP_202_ACCEPTED)
+
+        recent = LoginAttempt.objects.filter(
+            email__iexact=email,
+            kind="password_reset",
+            outcome="email_verification_requested",
+            created_at__gte=timezone.now() - timedelta(hours=1),
+        ).count()
+        if recent >= 5:
+            return Response(generic, status=status.HTTP_202_ACCEPTED)
+
+        record_login_attempt(
+            email=email,
+            ip=client_ip(request),
+            kind="password_reset",
+            outcome="email_verification_requested",
+            user=user,
+            user_agent=user_agent(request),
+        )
+        try:
+            _send_verification_email(request, user)
+        except Exception:
+            log_event(
+                action="auth.email_verification.send_failed",
+                request=request,
+                actor=user,
+                target_type="user",
+                target_id=user.pk,
+                outcome=Outcome.FAILURE,
+            )
+        return Response(generic, status=status.HTTP_202_ACCEPTED)
 
 
 class TwoFactorSetupView(APIView):

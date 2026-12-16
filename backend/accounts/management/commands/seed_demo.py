@@ -53,6 +53,9 @@ class Command(BaseCommand):
             if created or not user.has_usable_password():
                 user.set_password(password)
                 changed = True
+            if not user.email_verified_at:
+                user.email_verified_at = timezone.now()
+                changed = True
             if changed:
                 user.save()
             user.roles.set([roles[code] for code in role_codes])

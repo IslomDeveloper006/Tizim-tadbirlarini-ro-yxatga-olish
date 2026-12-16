@@ -43,7 +43,7 @@ type AuthContextValue = {
     full_name: string;
     password: string;
     password_confirm: string;
-  }) => Promise<void>;
+  }) => Promise<{ detail: string; verification_required?: boolean; email?: string }>;
   logout: () => Promise<LogoutResult>;
   logoutAll: () => Promise<LogoutResult>;
   refreshUser: () => Promise<User | null>;
@@ -185,7 +185,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string;
       password_confirm: string;
     }) => {
-      await api("/api/auth/register/", { method: "POST", body: input });
+      return await api<{ detail: string; verification_required?: boolean; email?: string }>(
+        "/api/auth/register/",
+        { method: "POST", body: input },
+      );
     },
     [],
   );

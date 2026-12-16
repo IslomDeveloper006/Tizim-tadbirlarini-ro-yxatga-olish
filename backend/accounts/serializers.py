@@ -63,10 +63,13 @@ class RegisterSerializer(serializers.Serializer):
 
     def validate_email(self, value: str) -> str:
         email = value.strip().lower()
-        if User.objects.filter(email__iexact=email).exists():
+        existing = User.objects.filter(email__iexact=email).first()
+        # Allow re-register only when previous account was never verified (cleanup stale fake signups).
+        if existing and existing.email_verified_at:
             raise serializers.ValidationError(
                 "Bu email bilan akkaunt allaqachon mavjud. Kirish yoki parolni tiklashdan foydalaning."
             )
+        self.context["existing_unverified"] = existing if existing and not existing.email_verified_at else None
         return email
 
     def validate(self, attrs):
@@ -139,6 +142,13 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
                 {"new_password_confirm": "Parollar mos emas."}
             )
         return attrs
+
+class EmailVerifyConfirmSerializer(serializers.Serializer):
+    token = serializers.CharField()
+
+class EmailVerifyResendSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+
 
 
 class TwoFactorSetupConfirmSerializer(serializers.Serializer):
