@@ -276,7 +276,7 @@ export function ParticipantsPage() {
 
       {filtered.length === 0 ? (
         <EmptyState
-          icon="??"
+          icon="[]"
           title={rows.length === 0 ? "Hali ishtirokchi yo'q" : "Natija topilmadi"}
           description={
             rows.length === 0
@@ -308,7 +308,7 @@ export function ParticipantsPage() {
                   </td>
                   <td>{formatDate(row.registered_at)}</td>
                   <td>{formatDate(row.checked_in_at)}</td>
-                  <td>{row.checked_in_by_name ?? "?"}</td>
+                  <td>{row.checked_in_by_name ?? "—"}</td>
                 </tr>
               ))}
             </tbody>

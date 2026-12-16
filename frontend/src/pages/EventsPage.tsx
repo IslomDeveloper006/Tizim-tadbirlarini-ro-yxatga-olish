@@ -231,7 +231,7 @@ export function EventsPage() {
                   <StatusBadge status={event.status} />
                 </div>
                 <h2>{event.title}</h2>
-                <p className="event-venue">?? {event.venue}</p>
+                <p className="event-venue">{event.venue}</p>
                 <p className="event-desc">
                   {event.description || "Tavsif kiritilmagan."}
                 </p>

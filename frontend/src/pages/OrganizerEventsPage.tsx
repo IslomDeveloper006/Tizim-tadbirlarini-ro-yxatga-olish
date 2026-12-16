@@ -125,7 +125,7 @@ export function OrganizerEventsPage() {
 
       {events.length === 0 ? (
         <EmptyState
-          icon="??"
+          icon="[]"
           title="Hali tadbiringiz yo'q"
           description="Birinchi tadbirni yarating va ishtirokchilarni qabul qilishni boshlang."
           action={

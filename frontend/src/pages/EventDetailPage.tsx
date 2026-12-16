@@ -95,7 +95,7 @@ export function EventDetailPage() {
   if (error || !event) {
     return (
       <div className="page">
-        <ErrorBanner error={error ?? "Tadbir topilmadi."} onRetry={load} />
+        <ErrorBanner error={error ?? "Tadbir topilmadi."} onRetry={() => void load()} />
         <Link to="/events" className="btn btn-ghost">
           ← Tadbirlarga qaytish
         </Link>

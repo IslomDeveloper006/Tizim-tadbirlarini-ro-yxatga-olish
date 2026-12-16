@@ -161,7 +161,7 @@ export function MyTicketsPage() {
 
       {filtered.length === 0 ? (
         <EmptyState
-          icon="??"
+          icon="[]"
           title="Chipta topilmadi"
           description="Tadbirlar bo'limidan tadbir tanlab, ro'yxatdan o'ting."
           action={
@@ -187,7 +187,7 @@ export function MyTicketsPage() {
                     <StatusBadge status={ticket.status} statusDisplay={ticket.status_display} />
                   </div>
                   <h2>{ticket.event_title}</h2>
-                  <p className="muted">?? {ticket.event_venue}</p>
+                  <p className="muted">{ticket.event_venue}</p>
                   <p className="ticket-date">{formatDate(ticket.event_starts_at)}</p>
                   <span className="ticket-code mono">
                     #{ticket.id.slice(0, 8).toUpperCase()}
