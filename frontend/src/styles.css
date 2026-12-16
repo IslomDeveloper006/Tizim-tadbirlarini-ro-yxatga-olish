@@ -329,7 +329,7 @@ code,
   overflow-x: hidden;
 }
 
-.mobile-menu,
+button.mobile-menu,
 .sidebar-scrim {
   display: none;
 }
@@ -449,6 +449,7 @@ code,
   color: var(--ink);
   font-weight: 600;
   font-size: 0.9rem;
+  line-height: 1.2;
   cursor: pointer;
   transition: transform 0.05s ease, background 0.15s ease, border-color 0.15s ease,
     box-shadow 0.15s ease;
@@ -2268,18 +2269,23 @@ code,
     z-index: 30;
   }
 
-  .mobile-menu {
-    display: grid;
-    place-items: center;
+  button.mobile-menu {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     position: fixed;
     top: 14px;
     left: 14px;
     z-index: 50;
     width: 44px;
     height: 44px;
+    padding: 0;
+    border-radius: 10px;
     background: var(--surface);
+    color: var(--ink);
     border: 1px solid var(--line);
     box-shadow: var(--shadow-sm);
+    cursor: pointer;
   }
 
   .main {

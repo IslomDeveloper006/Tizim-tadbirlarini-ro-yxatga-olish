@@ -26,30 +26,36 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
 
+  const canReadOwnTickets = can("registration.read.own");
+
   useEffect(() => {
     let cancelled = false;
     async function load() {
       setLoading(true);
       setError(null);
       try {
-        const requests: Promise<unknown>[] = [
-          api<Paginated<EventItem>>("/api/events/?page_size=100"),
-          api<Paginated<Registration>>("/api/registrations/my/?page_size=100"),
-        ];
-        if (hasRole("admin")) {
-          requests.push(api<AdminStats>("/api/auth/admin/stats/"));
-        }
-        const [eventsData, ticketsData, statsData] = (await Promise.all(requests)) as [
-          Paginated<EventItem>,
-          Paginated<Registration>,
-          AdminStats | undefined,
-        ];
+        const eventsData = await api<Paginated<EventItem>>("/api/events/?page_size=100");
         if (cancelled) return;
         setEvents(eventsData.results);
         setEventsTotal(eventsData.count);
-        setTickets(ticketsData.results);
-        setTicketsTotal(ticketsData.count);
-        if (statsData) setStats(statsData);
+
+        if (canReadOwnTickets) {
+          const ticketsData = await api<Paginated<Registration>>("/api/registrations/my/?page_size=100");
+          if (cancelled) return;
+          setTickets(ticketsData.results);
+          setTicketsTotal(ticketsData.count);
+        } else {
+          setTickets([]);
+          setTicketsTotal(0);
+        }
+
+        if (hasRole("admin")) {
+          const statsData = await api<AdminStats>("/api/auth/admin/stats/");
+          if (cancelled) return;
+          setStats(statsData);
+        } else {
+          setStats(null);
+        }
       } catch (err) {
         if (!cancelled) setError(err);
       } finally {
@@ -60,7 +66,7 @@ export function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [hasRole]);
+  }, [canReadOwnTickets, hasRole]);
 
   const upcoming = useMemo(
     () =>
@@ -101,7 +107,7 @@ export function DashboardPage() {
         </div>
         <div className="head-actions">
           <Link to="/events" className="btn btn-primary">
-            Tadbirlarni ko‘rish
+            Tadbirlarni ko&apos;rish
           </Link>
           {hasRole("organizer", "admin") ? (
             <Link to="/organizer/events/new" className="btn btn-ghost">
@@ -119,18 +125,28 @@ export function DashboardPage() {
           <strong>{eventsTotal}</strong>
           <small>
             {upcoming.length} ta yaqinlashayotgan
-            {showEventsApprox ? " (ro‘yxatda birinchi 100 tasi ko‘rsatilgan)" : ""}
+            {showEventsApprox ? " (ro'yxatda birinchi 100 tasi ko'rsatilgan)" : ""}
           </small>
         </article>
-        <article className="stat-card">
-          <span className="stat-label">Faol chiptalar</span>
-          <strong>{activeTicketsTotal}</strong>
-          <small>
-            {showTicketsApprox
-              ? `Ko‘rsatilganidan ${checkedInShown} ta check-in qilingan`
-              : `${checkedInShown} ta check-in qilingan`}
-          </small>
-        </article>
+
+        {canReadOwnTickets ? (
+          <article className="stat-card">
+            <span className="stat-label">Faol chiptalar</span>
+            <strong>{activeTicketsTotal}</strong>
+            <small>
+              {showTicketsApprox
+                ? `Ko'rsatilganidan ${checkedInShown} ta check-in qilingan`
+                : `${checkedInShown} ta check-in qilingan`}
+            </small>
+          </article>
+        ) : (
+          <article className="stat-card highlight">
+            <span className="stat-label">Tashkilotchi rejimi</span>
+            <strong className="stat-text">Faqat o'z tadbirlaringiz</strong>
+            <small>Ishtirokchilar ro'yxati faqat sizga tegishli tadbirlarda</small>
+          </article>
+        )}
+
         {stats ? (
           <>
             <article className="stat-card">
@@ -141,7 +157,7 @@ export function DashboardPage() {
             <article className="stat-card">
               <span className="stat-label">Faol sessiyalar</span>
               <strong>{stats.active_sessions}</strong>
-              <small>{stats.registrations} ta ro‘yxatdan o‘tish</small>
+              <small>{stats.registrations} ta ro'yxatdan o'tish</small>
             </article>
           </>
         ) : (
@@ -149,12 +165,12 @@ export function DashboardPage() {
             <article className="stat-card highlight">
               <span className="stat-label">Ruxsat modeli</span>
               <strong className="stat-text">RBAC + ABAC</strong>
-              <small>Har bir so‘rov server tomonda tekshiriladi</small>
+              <small>Har bir so'rov server tomonda tekshiriladi</small>
             </article>
             <article className="stat-card highlight">
               <span className="stat-label">Sessiya xavfsizligi</span>
               <strong className="stat-text">CSRF + Timeout</strong>
-              <small>Idle 30 daq · absolute 12 soat</small>
+              <small>Idle 30 daq. · absolute 12 soat</small>
             </article>
           </>
         )}
@@ -166,20 +182,20 @@ export function DashboardPage() {
             <div>
               <h2>Yaqinlashayotgan tadbirlar</h2>
               <p className="muted">
-                Ro‘yxatdan o‘tish uchun ochiq tadbirlar
+                Ro'yxatdan o'tish uchun ochiq tadbirlar
                 {showEventsApprox ? " (birinchi 100 ta ichidan)." : "."}
               </p>
             </div>
             <Link to="/events" className="text-link">
-              Barchasi →
+              Barchasi &rarr;
             </Link>
           </div>
 
           {upcoming.length === 0 ? (
             <EmptyState
-              icon="◷"
-              title="Hozircha tadbir yo‘q"
-              description="Tadbirlar e’lon qilinganda shu yerda ko‘rinadi."
+              icon="[]"
+              title="Hozircha tadbir yo'q"
+              description="Tadbirlar e'lon qilinganda shu yerda ko'rinadi."
               action={
                 hasRole("organizer", "admin") ? (
                   <Link to="/organizer/events/new" className="btn btn-primary btn-sm">
@@ -223,45 +239,47 @@ export function DashboardPage() {
           <div className="panel-head">
             <div>
               <h2>Tezkor amallar</h2>
-              <p className="muted">Rolingizga mos bo‘limlar.</p>
+              <p className="muted">Rolingizga mos bo'limlar.</p>
             </div>
           </div>
           <div className="quick-grid">
-            <Link to="/tickets" className="quick-card">
-              <span className="quick-icon">◆</span>
-              <strong>Chiptalarim</strong>
-              <small>QR chiptani ko‘rish va bekor qilish</small>
-            </Link>
+            {canReadOwnTickets ? (
+              <Link to="/tickets" className="quick-card">
+                <span className="quick-icon">[]</span>
+                <strong>Chiptalarim</strong>
+                <small>QR chiptani ko'rish va bekor qilish</small>
+              </Link>
+            ) : null}
             {canCheckIn ? (
               <Link to="/checkin" className="quick-card">
-                <span className="quick-icon">⌗</span>
+                <span className="quick-icon">&lt;/&gt;</span>
                 <strong>Check-in</strong>
                 <small>QR skanerlash yoki kod kiritish</small>
               </Link>
             ) : null}
             {hasRole("organizer", "admin") ? (
               <Link to="/organizer/events" className="quick-card">
-                <span className="quick-icon">◈</span>
+                <span className="quick-icon">+</span>
                 <strong>Mening tadbirlarim</strong>
-                <small>Ishtirokchilar va sig‘im nazorati</small>
+                <small>Ishtirokchilar va sig'im nazorati</small>
               </Link>
             ) : null}
             {hasRole("admin") ? (
               <>
                 <Link to="/admin/users" className="quick-card">
-                  <span className="quick-icon">◉</span>
+                  <span className="quick-icon">@</span>
                   <strong>Foydalanuvchilar</strong>
                   <small>Rollar, bloklash va sessiyalar</small>
                 </Link>
                 <Link to="/admin/audit" className="quick-card">
-                  <span className="quick-icon">▤</span>
+                  <span className="quick-icon">#</span>
                   <strong>Audit jurnali</strong>
                   <small>Hash-zanjirni tekshirish</small>
                 </Link>
               </>
             ) : null}
             <Link to="/security" className="quick-card">
-              <span className="quick-icon">◇</span>
+              <span className="quick-icon">*</span>
               <strong>Xavfsizlik</strong>
               <small>2FA, sessiyalar va profil</small>
             </Link>
@@ -273,10 +291,10 @@ export function DashboardPage() {
         <section className="panel abac-panel">
           <div className="abac-mark">ABAC</div>
           <div>
-            <h3>Ishtirokchilar ko‘rinishi cheklangan</h3>
+            <h3>Ishtirokchilar ko'rinishi cheklangan</h3>
             <p>
-              Tashkilotchi sifatida faqat <strong>o‘zingiz yaratgan tadbirlar</strong>{" "}
-              ishtirokchilarini ko‘rishingiz mumkin. Boshqa tashkilotchi tadbiriga
+              Tashkilotchi sifatida faqat <strong>o'zingiz yaratgan tadbirlar</strong>{" "}
+              ishtirokchilarini ko'rishingiz mumkin. Boshqa tashkilotchi tadbiriga
               API orqali murojaat qilish ham 403 bilan rad etiladi.
             </p>
           </div>
