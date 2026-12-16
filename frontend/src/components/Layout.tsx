@@ -116,7 +116,9 @@ export function Layout() {
   const items: NavItem[] = [
     { to: "/", label: "Bosh sahifa", icon: "home", end: true },
     { to: "/events", label: "Tadbirlar", icon: "calendar" },
-    { to: "/tickets", label: "Mening chiptalarim", icon: "ticket" },
+    ...(can("registration.read.own")
+      ? [{ to: "/tickets", label: "Mening chiptalarim", icon: "ticket" as const }]
+      : []),
     ...checkInItems,
     {
       to: "/organizer/events",

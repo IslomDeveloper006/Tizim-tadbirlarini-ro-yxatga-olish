@@ -57,7 +57,14 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="events" element={<EventsPage />} />
             <Route path="events/:id" element={<EventDetailPage />} />
-            <Route path="tickets" element={<MyTicketsPage />} />
+            <Route
+              path="tickets"
+              element={
+                <ProtectedRoute permission="registration.read.own">
+                  <MyTicketsPage />
+                </ProtectedRoute>
+              }
+            />
             <Route
               path="checkin"
               element={
