@@ -94,7 +94,7 @@ export function AdminAuditPage() {
         </button>
       </header>
 
-      {error ? <ErrorBanner error={error} onRetry={load} /> : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void load()} /> : null}
       {verify ? (
         <Notice tone={verify.valid ? "success" : "warning"} title={verify.valid ? "Zanjir butun" : "Zanjir buzilgan"}>
           {verify.message}

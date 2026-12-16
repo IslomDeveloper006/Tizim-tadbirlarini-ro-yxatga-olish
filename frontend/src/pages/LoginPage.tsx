@@ -1,7 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../auth/AuthContext";
-import { ApiError } from "../api/client";
 import { ErrorBanner } from "../components/ui";
 
 export function LoginPage() {
@@ -213,5 +212,3 @@ function GoogleMark() {
     </svg>
   );
 }
-
-export { ApiError };

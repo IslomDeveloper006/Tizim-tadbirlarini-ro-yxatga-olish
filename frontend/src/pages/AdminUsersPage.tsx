@@ -135,7 +135,7 @@ export function AdminUsersPage() {
         </div>
       </header>
 
-      {error ? <ErrorBanner error={error} onRetry={load} /> : null}
+      {error ? <ErrorBanner error={error} onRetry={() => void load()} /> : null}
 
       <div className="toolbar">
         <form className="search-form" onSubmit={submitSearch}>
