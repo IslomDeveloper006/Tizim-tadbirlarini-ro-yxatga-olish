@@ -367,6 +367,14 @@ EMAIL_USE_TLS = env_bool("EMAIL_USE_TLS", False)
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "EventPass <no-reply@eventpass.uz>")
 EMAIL_TIMEOUT = 10
 
+# Brevo HTTPS email API (Render free tier blocks outbound SMTP ports).
+BREVO_API_KEY = os.getenv("BREVO_API_KEY", "")
+BREVO_SENDER_EMAIL = os.getenv("BREVO_SENDER_EMAIL", "")
+BREVO_SENDER_NAME = os.getenv("BREVO_SENDER_NAME", "EventPass")
+BREVO_API_URL = os.getenv(
+    "BREVO_API_URL", "https://api.brevo.com/v3/smtp/email"
+)
+
 # ---------------------------------------------------------------------------
 # Audit / logging (D1-D2)
 # ---------------------------------------------------------------------------

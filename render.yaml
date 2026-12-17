@@ -41,20 +41,15 @@ services:
         sync: false
       - key: GOOGLE_REDIRECT_URI
         sync: false
+      # Render free tier blocks SMTP ports: send email over Brevo HTTPS API.
       - key: EMAIL_BACKEND
-        value: django.core.mail.backends.smtp.EmailBackend
-      - key: EMAIL_HOST
-        value: smtp.gmail.com
-      - key: EMAIL_PORT
-        value: "587"
-      - key: EMAIL_USE_TLS
-        value: "True"
-      - key: EMAIL_HOST_USER
+        value: common.email_backends.BrevoEmailBackend
+      - key: BREVO_API_KEY
         sync: false
-      - key: EMAIL_HOST_PASSWORD
+      - key: BREVO_SENDER_EMAIL
         sync: false
-      - key: DEFAULT_FROM_EMAIL
-        sync: false
+      - key: BREVO_SENDER_NAME
+        value: EventPass
 
 databases:
   - name: eventpass-db

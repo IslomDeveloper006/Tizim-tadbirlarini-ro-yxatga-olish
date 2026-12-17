@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from datetime import timedelta
 from unittest.mock import patch
@@ -8,7 +9,7 @@ import pyotp
 from django.conf import settings
 from django.contrib.sessions.backends.db import SessionStore
 from django.core import mail
-from django.test import override_settings
+from django.test import SimpleTestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -76,6 +77,32 @@ class RegistrationAndPasswordTests(BaseApiTestCase):
             outcome="email_verification_requested",
         )
         self.assertLessEqual(len(attempt.outcome), field.max_length)
+
+    @override_settings(
+        EMAIL_BACKEND="common.email_backends.BrevoEmailBackend",
+        BREVO_API_KEY="test-only-key",
+        BREVO_SENDER_EMAIL="sender@example.com",
+    )
+    def test_registration_sends_verification_email_through_brevo_api(self):
+        with patch("common.email_backends.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+            token = self.csrf_token(self.client)
+            response = self.client.post(
+                "/api/auth/register/",
+                {
+                    "email": "brevo@example.com",
+                    "full_name": "Brevo Test",
+                    "password": "Unique!Passw0rd2026",
+                    "password_confirm": "Unique!Passw0rd2026",
+                },
+                format="json",
+                HTTP_X_CSRFTOKEN=token,
+            )
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(urlopen.call_count, 1)
+        request = urlopen.call_args.args[0]
+        payload = json.loads(request.data)
+        self.assertIn("/verify-email?token=", payload["textContent"])
 
     def test_verification_link_is_printed_with_console_email_backend(self):
         import io
@@ -600,3 +627,46 @@ class AdminPanelTests(BaseApiTestCase):
         target.refresh_from_db()
         self.assertTrue(target.is_blocked)
         self.assertEqual(target_client.get("/api/auth/me/").status_code, 401)
+
+
+@override_settings(
+    EMAIL_BACKEND="common.email_backends.BrevoEmailBackend",
+    BREVO_API_KEY="test-only-key",
+    BREVO_SENDER_EMAIL="sender@example.com",
+    BREVO_SENDER_NAME="EventPass",
+    BREVO_API_URL="https://api.brevo.com/v3/smtp/email",
+)
+class BrevoEmailBackendTests(SimpleTestCase):
+    def test_sends_email_as_json_over_https(self):
+        from django.core import mail
+
+        with patch("common.email_backends.urllib.request.urlopen") as urlopen:
+            urlopen.return_value.__enter__.return_value.read.return_value = b"{}"
+            sent = mail.send_mail(
+                "Tasdiqlash",
+                "Havola",
+                "unused@example.com",
+                ["user@example.com"],
+                fail_silently=False,
+            )
+
+        self.assertEqual(sent, 1)
+        args, kwargs = urlopen.call_args
+        request = args[0]
+        self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+        self.assertEqual(kwargs["timeout"], 10)
+        self.assertEqual(request.get_header("X-api-key"), "test-only-key")
+        payload = json.loads(request.data)
+        self.assertEqual(payload["sender"], {"name": "EventPass", "email": "sender@example.com"})
+        self.assertEqual(payload["to"], [{"email": "user@example.com"}])
+        self.assertEqual(payload["subject"], "Tasdiqlash")
+        self.assertEqual(payload["textContent"], "Havola")
+
+    @override_settings(BREVO_API_KEY="")
+    def test_missing_api_key_raises_instead_of_silently_dropping_email(self):
+        from django.core import mail
+
+        with self.assertRaises(RuntimeError):
+            mail.send_mail(
+                "Subject", "Body", "from@example.com", ["user@example.com"]
+            )
