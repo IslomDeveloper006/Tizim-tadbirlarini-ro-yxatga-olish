@@ -19,7 +19,15 @@ from accounts.google import (
     resolve_google_user,
     verify_google_id_token,
 )
-from accounts.models import BackupCode, PasswordResetToken, Role, TwoFactor, User, UserSession
+from accounts.models import (
+    BackupCode,
+    LoginAttempt,
+    PasswordResetToken,
+    Role,
+    TwoFactor,
+    User,
+    UserSession,
+)
 from common.testing import PASSWORD, BaseApiTestCase
 from audit.models import AuditLog
 
@@ -42,6 +50,57 @@ class RegistrationAndPasswordTests(BaseApiTestCase):
         user = User.objects.get(email="new@example.com")
         self.assertTrue(user.password.startswith("argon2$argon2id$"))
         self.assertEqual(user.role_codes, ["participant"])
+
+    def test_registration_outcome_fits_database_field(self):
+        # SQLite does not enforce CharField max_length, PostgreSQL does. The
+        # verbose "email_verification_requested" outcome used to overflow a
+        # varchar(20) column and turn registration into a 500 on Render.
+        field = LoginAttempt._meta.get_field("outcome")
+        self.assertGreaterEqual(field.max_length, len("email_verification_requested"))
+
+        token = self.csrf_token(self.client)
+        response = self.client.post(
+            "/api/auth/register/",
+            {
+                "email": "outcome@example.com",
+                "full_name": "Outcome Test",
+                "password": "Unique!Passw0rd2026",
+                "password_confirm": "Unique!Passw0rd2026",
+            },
+            format="json",
+            HTTP_X_CSRFTOKEN=token,
+        )
+        self.assertEqual(response.status_code, 201, response.data)
+        attempt = LoginAttempt.objects.get(
+            email="outcome@example.com",
+            outcome="email_verification_requested",
+        )
+        self.assertLessEqual(len(attempt.outcome), field.max_length)
+
+    def test_verification_link_is_printed_with_console_email_backend(self):
+        import io
+        from contextlib import redirect_stdout
+
+        buffer = io.StringIO()
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.console.EmailBackend"
+        ), redirect_stdout(buffer):
+            token = self.csrf_token(self.client)
+            response = self.client.post(
+                "/api/auth/register/",
+                {
+                    "email": "console-link@example.com",
+                    "full_name": "Console Link",
+                    "password": "Unique!Passw0rd2026",
+                    "password_confirm": "Unique!Passw0rd2026",
+                },
+                format="json",
+                HTTP_X_CSRFTOKEN=token,
+            )
+        self.assertEqual(response.status_code, 201, response.data)
+        printed = buffer.getvalue()
+        self.assertIn("console-link@example.com", printed)
+        self.assertIn("/verify-email?token=", printed)
 
     def test_password_policy_rejects_short_and_common_passwords(self):
         token = self.csrf_token(self.client)

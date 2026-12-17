@@ -168,7 +168,10 @@ class LoginAttempt(models.Model):
         User, null=True, blank=True, on_delete=models.SET_NULL, related_name="login_attempts"
     )
     kind = models.CharField(max_length=20, choices=Kind.choices, default=Kind.PASSWORD)
-    outcome = models.CharField(max_length=20, db_index=True)
+    # Some outcomes are verbose (e.g. "email_verification_requested" = 28 chars).
+    # Keep this wider than every written value: SQLite ignores max_length, but
+    # PostgreSQL enforces it and would otherwise raise DataError on register.
+    outcome = models.CharField(max_length=64, db_index=True)
     user_agent = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
 
