@@ -40,6 +40,9 @@ if not SECRET_KEY:
 ALLOWED_HOSTS = env_list(
     "DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"
 )
+_render_host = os.getenv("RENDER_EXTERNAL_HOSTNAME", "").strip()
+if _render_host and _render_host not in ALLOWED_HOSTS:
+    ALLOWED_HOSTS.append(_render_host)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -92,20 +95,64 @@ ASGI_APPLICATION = "config.asgi.application"
 
 # PostgreSQL is the required project database.  Tests use a separate SQLite
 # setting only so the suite can run in CI without a database daemon.
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": os.getenv("POSTGRES_DB", "eventpass"),
-        "USER": os.getenv("POSTGRES_USER", "eventpass"),
-        "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
-        "HOST": os.getenv("POSTGRES_HOST", "localhost"),
-        "PORT": os.getenv("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
-        "OPTIONS": {
-            "connect_timeout": int(os.getenv("POSTGRES_CONNECT_TIMEOUT", "5")),
-        },
+def _database_from_url(url: str) -> dict:
+    from urllib.parse import parse_qs, unquote, urlparse
+
+    parsed = urlparse(url)
+    scheme = (parsed.scheme or "").lower()
+    if scheme in {"postgres", "postgresql"}:
+        engine = "django.db.backends.postgresql"
+    elif scheme in {"sqlite", "sqlite3"}:
+        name = unquote(parsed.path or "")
+        return {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": name or str(BASE_DIR / "db.sqlite3"),
+        }
+    else:
+        raise RuntimeError(f"Unsupported DATABASE_URL scheme: {parsed.scheme!r}")
+
+    options: dict[str, object] = {
+        "connect_timeout": int(os.getenv("POSTGRES_CONNECT_TIMEOUT", "5")),
     }
-}
+    query = parse_qs(parsed.query)
+    # Render/managed Postgres often requires SSL.
+    sslmode = (query.get("sslmode") or [os.getenv("POSTGRES_SSLMODE", "")])[0]
+    if sslmode:
+        options["sslmode"] = sslmode
+    # Accept common alias.
+    if not sslmode and os.getenv("POSTGRES_SSL_REQUIRE", "").lower() in {"1", "true", "yes", "on"}:
+        options["sslmode"] = "require"
+
+    return {
+        "ENGINE": engine,
+        "NAME": unquote(parsed.path.lstrip("/")),
+        "USER": unquote(parsed.username or ""),
+        "PASSWORD": unquote(parsed.password or ""),
+        "HOST": parsed.hostname or "",
+        "PORT": str(parsed.port or "5432"),
+        "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
+        "OPTIONS": options,
+    }
+
+
+_database_url = os.getenv("DATABASE_URL", "").strip()
+if _database_url:
+    DATABASES = {"default": _database_from_url(_database_url)}
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": os.getenv("POSTGRES_DB", "eventpass"),
+            "USER": os.getenv("POSTGRES_USER", "eventpass"),
+            "PASSWORD": os.getenv("POSTGRES_PASSWORD", ""),
+            "HOST": os.getenv("POSTGRES_HOST", "localhost"),
+            "PORT": os.getenv("POSTGRES_PORT", "5432"),
+            "CONN_MAX_AGE": int(os.getenv("POSTGRES_CONN_MAX_AGE", "60")),
+            "OPTIONS": {
+                "connect_timeout": int(os.getenv("POSTGRES_CONNECT_TIMEOUT", "5")),
+            },
+        }
+    }
 
 AUTH_USER_MODEL = "accounts.User"
 
@@ -267,6 +314,15 @@ CORS_ALLOWED_ORIGINS = env_list(
     "CORS_ALLOWED_ORIGINS",
     "http://localhost:5173,http://127.0.0.1:5173",
 )
+
+# Render sets the public hostname automatically. Add it when origins were not
+# explicitly configured so a one-click deploy works out of the box.
+if _render_host:
+    _render_origin = f"https://{_render_host}"
+    if "CSRF_TRUSTED_ORIGINS" not in os.environ and _render_origin not in CSRF_TRUSTED_ORIGINS:
+        CSRF_TRUSTED_ORIGINS.append(_render_origin)
+    if "CORS_ALLOWED_ORIGINS" not in os.environ and _render_origin not in CORS_ALLOWED_ORIGINS:
+        CORS_ALLOWED_ORIGINS.append(_render_origin)
 CORS_ALLOW_CREDENTIALS = True
 CORS_ALLOW_HEADERS = [
     "accept",
