@@ -44,5 +44,7 @@ urlpatterns = [
     path("api/auth/", include("accounts.urls")),
     path("api/", include("events.urls")),
     path("api/", include("audit.urls")),
-    re_path(r"^(?!api/|django-admin/|static/|media/|favicon\.ico).*$", spa),
+    # Keep /assets and /static out of the SPA catch-all so missing/real static
+    # files never return index.html with text/html.
+    re_path(r"^(?!api/|django-admin/|static/|media/|assets/|favicon\.ico).*$", spa),
 ]

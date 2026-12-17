@@ -187,6 +187,10 @@ USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+# Serve the Vite build (including /assets/*) directly. WhiteNoise serves files
+# from this directory at the URL root before Django URL routing, so hashed
+# JS/CSS return the correct Content-Type instead of falling through to the SPA.
+WHITENOISE_ROOT = ROOT_DIR / "frontend" / "dist"
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
